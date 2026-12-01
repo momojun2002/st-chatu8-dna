@@ -81,5 +81,5 @@ st-chatu8-dna/
 
 要指向别的仓库，改 `dna.js` 里这三行：
 ```js
-const DNA_REPO = { owner: 'moran99123', repo: 'st-chatu8-dna', branch: 'main' };
+const DNA_REPO = { owner: 'momo20021231', repo: 'st-chatu8-dna', branch: 'main' };
 ```

@@ -10661,7 +10661,7 @@ function installDnaToggleSync() {
 /* ------------------------------ 设置：手动保存 ------------------------------ */
 /* ==================== 版本与更新（GitHub） ==================== */
 /* 想让「检查更新」指向别的仓库，只改这三行即可。 */
-const DNA_REPO = { owner: 'moran99123', repo: 'st-chatu8-dna', branch: 'main' };
+const DNA_REPO = { owner: 'momo20021231', repo: 'st-chatu8-dna', branch: 'main' };
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */

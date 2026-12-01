@@ -3693,6 +3693,11 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 #st-chatu8-settings #dna-tab .dna-update-note a{color:var(--st-chatu8-accent-primary,#7aa2f7);text-decoration:underline}
 #st-chatu8-settings #dna-tab .dna-update-note b{color:#e5484d}
 
+
+/* ===== 署名「漠漠君」：独占一行，落在操作按钮上方 ===== */
+#st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions{flex-flow:row wrap;justify-content:flex-end}
+#st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions .dna-author-mark{flex:0 0 100%;order:-1;text-align:right;font-size:.7rem;line-height:1.25;letter-spacing:.12em;opacity:.5;margin:0 0 3px}
+
 `;
         if (document.getElementById('dna-preset-entry-style')) return;
         const st = document.createElement('style');
@@ -8591,6 +8596,7 @@ const PANEL_HTML = `
     <div class="dna-sec-head">
       <h3><i class="fa-solid fa-dna"></i> 档案库</h3>
       <div class="dna-sec-actions">
+        <span class="dna-author-mark">漠漠君</span>
         <button class="st-chatu8-btn" data-dna="scanNow"><i class="fa-solid fa-bolt"></i><span data-dna="scanLabel">立即记录</span></button>
         <button class="st-chatu8-btn dna-btn-abort" data-dna="abortScan" disabled><i class="fa-solid fa-stop"></i>中断请求</button>
         <a class="st-chatu8-btn dna-help-btn" data-dna="helpLink"
@@ -9193,7 +9199,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v2.9.35</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10665,7 +10671,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '2.9.35';
+const DNA_VERSION = '3.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12805,7 +12811,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v2.9.35 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -12908,7 +12914,7 @@ function ensureDnaFloorButtons() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '2.9.35';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

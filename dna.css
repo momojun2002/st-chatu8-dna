@@ -3800,3 +3800,7 @@ dialog.dna-modal-mask::backdrop {
 #st-chatu8-settings #dna-tab .dna-btn-update:hover{filter:brightness(1.08)}
 #st-chatu8-settings #dna-tab .dna-update-note a{color:var(--st-chatu8-accent-primary,#7aa2f7);text-decoration:underline}
 #st-chatu8-settings #dna-tab .dna-update-note b{color:#e5484d}
+
+/* ===== 署名「漠漠君」：独占一行，落在操作按钮上方 ===== */
+#st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions{flex-flow:row wrap;justify-content:flex-end}
+#st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions .dna-author-mark{flex:0 0 100%;order:-1;text-align:right;font-size:.7rem;line-height:1.25;letter-spacing:.12em;opacity:.5;margin:0 0 3px}

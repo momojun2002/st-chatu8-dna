@@ -10714,23 +10714,67 @@ function renderUpdateState(remoteVer, newer, phase) {
     renderUpdateBadges();
 }
 
+/* 版本来源三源级联：raw → jsDelivr → GitHub API。
+   实测某些网络环境里 raw.githubusercontent.com / cdn.jsdelivr.net 会被重置（HTTP 000），
+   只有 api.github.com 时不时能通，所以必须多源兜底，任一成功即用。 */
+const DNA_VERSION_SOURCES = [
+    { url: () => 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json', kind: 'plain' },
+    { url: () => 'https://cdn.jsdelivr.net/gh/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '@' + DNA_REPO.branch + '/manifest.json', kind: 'plain' },
+    { url: () => 'https://api.github.com/repos/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/contents/manifest.json?ref=' + DNA_REPO.branch, kind: 'contents' },
+];
+
+function dnaBase64ToText(b64) {
+    const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+}
+
+async function dnaFetchRemoteVersion() {
+    const errors = [];
+    for (const src of DNA_VERSION_SOURCES) {
+        const base = src.url();
+        const host = base.split('/')[2];
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } }, 8000) : null;
+        try {
+            const res = await fetch(base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            let v = '';
+            if (src.kind === 'contents') {
+                const text = dnaBase64ToText(data && data.content);
+                v = (/"version"\s*:\s*"([^"]+)"/.exec(text) || [])[1] || '';
+            } else {
+                v = String((data && data.version) || '').trim();
+            }
+            if (!v) throw new Error('没有 version 字段');
+            return { version: v, source: host };
+        } catch (e) {
+            errors.push(host + ' ' + ((e && e.message) || e));
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+    throw new Error('所有版本源都不可达（' + errors.join('；') + '）');
+}
+
 async function checkDnaUpdate(manual) {
     const btn = document.querySelector('[data-dna="checkUpdate"]');
     const label = btn ? btn.querySelector('[data-dna="checkLabel"]') : null;
     if (btn) btn.disabled = true;
     if (label) label.textContent = '检查中…';
     try {
-        const res = await fetch(DNA_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const remote = await res.json();
-        const rv = String((remote && remote.version) || '').trim();
-        if (!rv) throw new Error('manifest.json 里没有 version');
+        const found = await dnaFetchRemoteVersion();
+        const rv = found.version;
+        S.versionSource = found.source;
         const newer = dnaVerCmp(rv, DNA_VERSION) > 0;
         S.remoteVersion = rv;
         S.updateAvailable = newer;
         saveSettings(true);
         renderUpdateState(rv, newer, 'ok');
         if (manual) toast(newer ? ('发现新版本 v' + rv) : ('已是最新版本 v' + DNA_VERSION), newer ? 'success' : 'info');
+        try { console.log('[DNA] 版本检查通过来源：' + found.source + ' → v' + rv); } catch (e) { /* 忽略 */ }
         return newer;
     } catch (e) {
         const msg = (e && e.message) || String(e);

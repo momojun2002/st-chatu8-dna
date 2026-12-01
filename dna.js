@@ -10790,6 +10790,21 @@ async function checkDnaUpdate(manual) {
     }
 }
 
+/* 从自己的模块 URL 反推真实安装位置，例如：
+   http://127.0.0.1:8000/scripts/extensions/third-party/st-chatu8-dna/dna.js
+   → "third-party/st-chatu8-dna"
+   酒馆的 update 接口要 (extensionName, global) 两个参数，猜不准就会报「扩展目录不存在」，
+   所以优先用真实路径来构造参数。 */
+function dnaSelfRelPath() {
+    try {
+        const u = new URL(import.meta.url);
+        const p = decodeURIComponent(u.pathname || '');
+        const m = /\/scripts\/extensions\/(.+)\/[^/]+\.js$/.exec(p);
+        if (m && m[1]) return m[1];
+    } catch (e) { /* 忽略 */ }
+    return '';
+}
+
 async function applyDnaUpdate() {
     const note = document.querySelector('[data-dna="updNote"]');
     const upd = document.querySelector('[data-dna="doUpdate"]');
@@ -10798,12 +10813,19 @@ async function applyDnaUpdate() {
         /* 扩展可能装在 data/<user>/extensions/ 也可能是 public/scripts/extensions/third-party/，
            酒馆只认 extensionName + global 两个参数，所以把常见组合挨个试一遍，
            哪个目录真实存在且是 git 仓库，哪个就能成功。 */
-        const tries = [
-            { extensionName: DNA_EXT_FOLDER, global: false },
-            { extensionName: 'third-party/' + DNA_EXT_FOLDER, global: false },
-            { extensionName: 'third-party/' + DNA_EXT_FOLDER, global: true },
-            { extensionName: DNA_EXT_FOLDER, global: true },
-        ];
+        const selfRel = dnaSelfRelPath();
+        const baseName = (selfRel ? selfRel.split('/').pop() : '') || (typeof DNA_EXT_FOLDER !== 'undefined' ? DNA_EXT_FOLDER : 'st-chatu8-dna');
+        const tries = [];
+        const addTry = (n, g) => {
+            if (!n) return;
+            if (!tries.some((t) => t.extensionName === n && t.global === g)) tries.push({ extensionName: n, global: g });
+        };
+        if (selfRel) { addTry(selfRel, true); addTry(selfRel, false); }
+        addTry(baseName, false);
+        addTry(baseName, true);
+        addTry('third-party/' + baseName, true);
+        addTry('third-party/' + baseName, false);
+        if (typeof DNA_EXT_FOLDER !== 'undefined') { addTry(DNA_EXT_FOLDER, false); addTry(DNA_EXT_FOLDER, true); }
         let okData = null;
         const errs = [];
         for (const body of tries) {
@@ -10826,7 +10848,7 @@ async function applyDnaUpdate() {
         if (!okData) {
             /* 全部路径都失败：几乎一定是「手动拷贝安装」，不是 git 仓库。
                直接给下载入口，不把原始报错甩到脸上。 */
-            if (note) note.innerHTML = '这个安装方式不能一键更新（酒馆的更新接口只对 <b>git clone</b> 安装的扩展有效）。<br>请点这里 <a href="' + DNA_ZIP_URL + '" target="_blank" rel="noopener noreferrer">下载最新 zip</a>：删掉旧文件夹 → 解压 → 刷新页面即可，档案库数据不受影响。<br><span style="opacity:.55;font-size:.78em">诊断：' + esc(errs.join(' ｜ ')) + '</span>';
+            if (note) note.innerHTML = '这个安装方式不能一键更新（酒馆的更新接口只对 <b>git clone</b> 安装的扩展有效）。<br>请点这里 <a href="' + DNA_ZIP_URL + '" target="_blank" rel="noopener noreferrer">下载最新 zip</a>：删掉旧文件夹 → 解压 → 刷新页面即可，档案库数据不受影响。<br><span style="opacity:.55;font-size:.78em">诊断：真实路径=' + esc(selfRel || '(取不到)') + '；试过 ' + tries.length + ' 种参数 ｜ ' + esc(errs.join(' ｜ ')) + '</span>';
             toast('无法自动更新，请用 zip 覆盖安装', 'error');
             return;
         }

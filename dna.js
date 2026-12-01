@@ -3684,6 +3684,15 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 #st-chatu8-settings #dna-tab.dna-desktop .dna-panel[data-dna-panel="ranobewb"] .dna-lib-row{margin:0}
 #st-chatu8-settings #dna-tab.dna-desktop .dna-panel[data-dna-panel="ranobe"] .dna-lib-name,
 #st-chatu8-settings #dna-tab.dna-desktop .dna-panel[data-dna-panel="ranobewb"] .dna-lib-name{overflow-wrap:anywhere}
+
+/* ===== 版本与更新 ===== */
+.dna-update-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e5484d;margin-left:6px;vertical-align:middle;box-shadow:0 0 0 2px rgba(229,72,77,.22);animation:dnaUpdPulse 1.6s ease-in-out infinite}
+@keyframes dnaUpdPulse{0%,100%{opacity:1}50%{opacity:.42}}
+#st-chatu8-settings #dna-tab .dna-btn-update{background:#e5484d;border-color:#e5484d;color:#fff}
+#st-chatu8-settings #dna-tab .dna-btn-update:hover{filter:brightness(1.08)}
+#st-chatu8-settings #dna-tab .dna-update-note a{color:var(--st-chatu8-accent-primary,#7aa2f7);text-decoration:underline}
+#st-chatu8-settings #dna-tab .dna-update-note b{color:#e5484d}
+
 `;
         if (document.getElementById('dna-preset-entry-style')) return;
         const st = document.createElement('style');
@@ -9173,6 +9182,23 @@ const PANEL_HTML = `
         
       </div>
     </div>
+
+    <!-- ===== 版本与更新 ===== -->
+    <div class="st-chatu8-settings-section dna-update-section">
+      <div class="dna-sec-head">
+        <h3><i class="fa-solid fa-code-branch"></i> 版本与更新 <span class="dna-update-dot" data-dna="updDot" style="display:none"></span></h3>
+        <div class="dna-sec-actions">
+          <button class="st-chatu8-btn" data-dna="checkUpdate"><i class="fa-solid fa-rotate"></i><span data-dna="checkLabel">检查更新</span></button>
+          <button class="st-chatu8-btn dna-btn-update" data-dna="doUpdate" style="display:none"><i class="fa-solid fa-cloud-arrow-down"></i>立即更新</button>
+        </div>
+      </div>
+      <div class="dna-status-row">
+        <span class="dna-badge" data-dna="curVer">当前 v2.9.35</span>
+        <span class="dna-badge" data-dna="newVer" style="display:none"></span>
+      </div>
+      <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
+    </div>
+
   </div>
 
 </div>
@@ -10130,7 +10156,7 @@ function injectIntoChatu8() {
     link.href = '#';
     link.className = 'st-chatu8-nav-link';
     link.dataset.tab = 'dna';
-    link.innerHTML = '<i class="fa-solid fa-dna" style="margin-right:6px"></i>档案库';
+    link.innerHTML = '<i class="fa-solid fa-dna" style="margin-right:6px"></i>档案库<span class="dna-update-dot" data-dna-navdot style="display:none"></span>';
     /* 放在「LLM」页签右边；老版本没有 LLM 页签时还是退回到「关于」前面 */
     const llmLink = nav.querySelector('.st-chatu8-nav-link[data-tab="llm"]') || nav.querySelector('[data-tab="llm"]');
     const aboutLink = nav.querySelector('[data-tab="about"]');
@@ -10633,6 +10659,127 @@ function installDnaToggleSync() {
 }
 
 /* ------------------------------ 设置：手动保存 ------------------------------ */
+/* ==================== 版本与更新（GitHub） ==================== */
+/* 想让「检查更新」指向别的仓库，只改这三行即可。 */
+const DNA_REPO = { owner: 'moran99123', repo: 'st-chatu8-dna', branch: 'main' };
+const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
+const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
+const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
+const DNA_VERSION = '2.9.35';
+
+function dnaVerParts(v) {
+    return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+}
+function dnaVerCmp(a, b) {
+    const x = dnaVerParts(a), y = dnaVerParts(b);
+    const n = Math.max(x.length, y.length);
+    for (let i = 0; i < n; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+    return 0;
+}
+
+/* 红点画到所有入口：设置里的标题、扩展菜单项、智绘姬 nav 页签、独立弹窗标题 */
+function renderUpdateBadges() {
+    const on = !!S.updateAvailable;
+    document.querySelectorAll('[data-dna="updDot"]').forEach((el) => { el.style.display = on ? 'inline-block' : 'none'; });
+    document.querySelectorAll('[data-dna-navdot]').forEach((el) => { el.style.display = on ? 'inline-block' : 'none'; });
+    document.querySelectorAll('.dna-menu-entry').forEach((el) => {
+        let d = el.querySelector('.dna-update-dot');
+        if (on && !d) { d = document.createElement('span'); d.className = 'dna-update-dot'; el.appendChild(d); }
+        else if (!on && d) d.remove();
+    });
+    document.querySelectorAll('.dna-standalone-title').forEach((el) => {
+        let d = el.querySelector('.dna-update-dot');
+        if (on && !d) { d = document.createElement('span'); d.className = 'dna-update-dot'; el.appendChild(d); }
+        else if (!on && d) d.remove();
+    });
+}
+
+function renderUpdateState(remoteVer, newer, phase) {
+    const cur = document.querySelector('[data-dna="curVer"]');
+    const nv = document.querySelector('[data-dna="newVer"]');
+    const upd = document.querySelector('[data-dna="doUpdate"]');
+    const note = document.querySelector('[data-dna="updNote"]');
+    if (cur) cur.textContent = '当前 v' + DNA_VERSION;
+    if (nv) {
+        if (remoteVer) { nv.textContent = '最新 v' + remoteVer; nv.style.display = ''; }
+        else nv.style.display = 'none';
+    }
+    if (upd) upd.style.display = newer ? '' : 'none';
+    if (note) {
+        if (phase === 'init') note.innerHTML = '每次打开档案库会自动检查一次（后台每 6 小时一次）。';
+        else if (String(phase).indexOf('err:') === 0) note.innerHTML = '检查失败：' + esc(String(phase).slice(4)) + '<br>（仓库还没发布或网络不通时会出现。）';
+        else if (newer) note.innerHTML = '发现新版本 <b>v' + esc(remoteVer) + '</b>。点「立即更新」会自动拉取；若扩展是手动拷贝安装的（不是 git clone），请 <a href="' + DNA_ZIP_URL + '" target="_blank" rel="noopener noreferrer">下载最新 zip</a> 覆盖。';
+        else note.innerHTML = '已是最新版本 v' + esc(DNA_VERSION) + '。';
+    }
+    renderUpdateBadges();
+}
+
+async function checkDnaUpdate(manual) {
+    const btn = document.querySelector('[data-dna="checkUpdate"]');
+    const label = btn ? btn.querySelector('[data-dna="checkLabel"]') : null;
+    if (btn) btn.disabled = true;
+    if (label) label.textContent = '检查中…';
+    try {
+        const res = await fetch(DNA_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const remote = await res.json();
+        const rv = String((remote && remote.version) || '').trim();
+        if (!rv) throw new Error('manifest.json 里没有 version');
+        const newer = dnaVerCmp(rv, DNA_VERSION) > 0;
+        S.remoteVersion = rv;
+        S.updateAvailable = newer;
+        saveSettings(true);
+        renderUpdateState(rv, newer, 'ok');
+        if (manual) toast(newer ? ('发现新版本 v' + rv) : ('已是最新版本 v' + DNA_VERSION), newer ? 'success' : 'info');
+        return newer;
+    } catch (e) {
+        const msg = (e && e.message) || String(e);
+        S.updateAvailable = false;
+        S.remoteVersion = '';
+        saveSettings(true);
+        renderUpdateState('', false, 'err:' + msg);
+        if (manual) toast('检查更新失败：' + msg, 'error');
+        return false;
+    } finally {
+        if (btn) btn.disabled = false;
+        if (label) label.textContent = '检查更新';
+    }
+}
+
+async function applyDnaUpdate() {
+    const note = document.querySelector('[data-dna="updNote"]');
+    const upd = document.querySelector('[data-dna="doUpdate"]');
+    if (upd) { upd.disabled = true; upd.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>更新中…'; }
+    try {
+        const res = await fetch('/api/extensions/update', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ extensionName: DNA_EXT_FOLDER, global: false }),
+        });
+        const text = await res.text();
+        if (!res.ok) {
+            if (note) note.innerHTML = '自动更新失败：' + esc(text || ('HTTP ' + res.status)) +
+                '<br>如果扩展是手动拷贝安装的（不是 git clone），请 <a href="' + DNA_ZIP_URL + '" target="_blank" rel="noopener noreferrer">下载最新 zip</a> 覆盖后刷新。';
+            toast('自动更新失败，请看提示', 'error');
+            return;
+        }
+        let data = {};
+        try { data = JSON.parse(text); } catch (e) { data = {}; }
+        if (data.isUpToDate) {
+            S.updateAvailable = false; saveSettings(true); renderUpdateState(DNA_VERSION, false, 'ok');
+            toast('已经是最新版本');
+        } else {
+            S.updateAvailable = false; saveSettings(true);
+            toast('已更新到 ' + (data.shortCommitHash || '新版本') + '，2 秒后自动刷新', 'success');
+            setTimeout(() => { try { location.reload(); } catch (e) { /* 忽略 */ } }, 2000);
+        }
+    } catch (e) {
+        toast('自动更新失败：' + ((e && e.message) || e), 'error');
+    } finally {
+        if (upd) { upd.disabled = false; upd.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i>立即更新'; }
+    }
+}
+
 function onSaveAll() {
     /* 先按界面上的真实状态同步一遍，再落盘（手快时开关同步的那一拍可能还没到） */
     try { syncTogglesFromDom(); } catch (e) { /* 忽略 */ }
@@ -11224,6 +11371,11 @@ function bindPanel() {
     tab.querySelector('[data-dna="aiReplyGenClear"]').addEventListener('click', () => clearAiReply('gen'));
     const saveAllBtn = tab.querySelector('[data-dna="saveAll"]');
     if (saveAllBtn) saveAllBtn.addEventListener('click', () => onSaveAll());
+    const checkUpdBtn = tab.querySelector('[data-dna="checkUpdate"]');
+    if (checkUpdBtn) checkUpdBtn.addEventListener('click', () => checkDnaUpdate(true));
+    const doUpdBtn = tab.querySelector('[data-dna="doUpdate"]');
+    if (doUpdBtn) doUpdBtn.addEventListener('click', () => applyDnaUpdate());
+    renderUpdateState(S.remoteVersion || '', !!S.updateAvailable, 'init');
     tab.querySelector('[data-dna="clearTest"]').addEventListener('click', () => {
         ['testInput', 'testCleaned', 'testPrompt', 'testResult'].forEach((k) => setTestField(k, ''));
         testHint('');
@@ -12565,7 +12717,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v2.9.34 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v2.9.35 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -12668,5 +12820,10 @@ function ensureDnaFloorButtons() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '2.9.34';
+window.__ST_CHATU8_DNA_VERSION__ = '2.9.35';
+/* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
+setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
+setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);
+/* 扩展菜单项由 index.js 创建，可能比我们晚，补渲染一次红点 */
+setTimeout(() => { try { renderUpdateBadges(); } catch (e) { /* 忽略 */ } }, 3000);
 ensureDnaFloorButtons();

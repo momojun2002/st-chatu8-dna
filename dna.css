@@ -3792,3 +3792,11 @@ dialog.dna-modal-mask::backdrop {
     margin-bottom: 10px;
     border-bottom: 1px solid var(--st-chatu8-border-color, rgba(140, 150, 170, .28));
 }
+
+/* ===== 版本与更新 ===== */
+.dna-update-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e5484d;margin-left:6px;vertical-align:middle;box-shadow:0 0 0 2px rgba(229,72,77,.22);animation:dnaUpdPulse 1.6s ease-in-out infinite}
+@keyframes dnaUpdPulse{0%,100%{opacity:1}50%{opacity:.42}}
+#st-chatu8-settings #dna-tab .dna-btn-update{background:#e5484d;border-color:#e5484d;color:#fff}
+#st-chatu8-settings #dna-tab .dna-btn-update:hover{filter:brightness(1.08)}
+#st-chatu8-settings #dna-tab .dna-update-note a{color:var(--st-chatu8-accent-primary,#7aa2f7);text-decoration:underline}
+#st-chatu8-settings #dna-tab .dna-update-note b{color:#e5484d}

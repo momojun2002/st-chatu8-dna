@@ -1,0 +1,13 @@
+{
+    "display_name": "角色 DNA 档案库（st-chatu8-dna 独立版）",
+    "loading_order": 12,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "dna.css",
+    "author": "moran99123",
+    "version": "2.9.34",
+    "homePage": "https://github.com/damoshen123/st-chatu8",
+    "auto_update": false,
+    "minimum_client_version": "1.12.0"
+}

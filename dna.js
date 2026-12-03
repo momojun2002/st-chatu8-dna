@@ -157,6 +157,12 @@ const DEFAULTS = {
     seedRanobePreset: '',      // 内置同人预设装过没有
     seedRanobePresetVer: '',
     llmProfileRanobe: '',      // 同人库用哪份 LLM 配置（空 = 跟着手动生成）
+    /* 「酒馆后端代理」：按页签各自一个开关。开了之后 AI 请求发给酒馆自己的
+       /api/backends/chat-completions/generate，由 ST 后端去访问真实 API，
+       浏览器不再直连外部站点，跨域（CORS / Failed to fetch）问题就没了。 */
+    stProxyLib: false,         // 档案库（自动记录）
+    stProxyGen: false,         // 手动生成
+    stProxyRanobe: false,      // 同人资料库
     ipTagMigrated: false,      // 档案字段「ip」改名「同人标签」的旧数据迁移只做一次
 };
 
@@ -3714,6 +3720,11 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 #st-chatu8-settings #dna-tab .dna-log-changes li{display:flex;gap:6px;font-size:.81rem;line-height:1.55;opacity:.92}
 #st-chatu8-settings #dna-tab .dna-log-changes li i{flex:0 0 auto;width:14px;text-align:center;font-size:.75rem;opacity:.85;margin-top:2px}
 
+
+/* ===== 酒馆后端代理按钮 ===== */
+#st-chatu8-settings #dna-tab .dna-proxy-btn.is-on{background:var(--st-chatu8-success-color,#46c07a);border-color:var(--st-chatu8-success-color,#46c07a);color:#fff}
+#st-chatu8-settings #dna-tab .dna-proxy-btn.is-on:hover{filter:brightness(1.06)}
+
 `;
         if (document.getElementById('dna-preset-entry-style')) return;
         const st = document.createElement('style');
@@ -4448,8 +4459,36 @@ async function readOpenAIStream(res, onDelta, signal) {
     return acc;
 }
 
+/* ------------------------------ 酒馆后端代理（跨域兜底） ------------------------------ */
+function stProxyOn(scope) {
+    if (scope === 'gen') return !!S.stProxyGen;
+    if (scope === 'ranobe') return !!S.stProxyRanobe;
+    return !!S.stProxyLib;
+}
+function setStProxy(scope, on) {
+    if (scope === 'gen') S.stProxyGen = !!on;
+    else if (scope === 'ranobe') S.stProxyRanobe = !!on;
+    else S.stProxyLib = !!on;
+    saveSettings(true);
+    renderStProxyBtns();
+}
+function renderStProxyBtns() {
+    ['lib', 'gen', 'ranobe'].forEach((scope) => {
+        const on = stProxyOn(scope);
+        document.querySelectorAll('[data-dna="' + dkey(scope, 'stProxy') + '"]').forEach((b) => {
+            b.classList.toggle('is-on', on);
+            const lb = b.querySelector('[data-dna="' + dkey(scope, 'stProxyLabel') + '"]');
+            if (lb) lb.textContent = on ? '酒馆后端代理（已启用）' : '酒馆后端代理';
+            b.title = on
+                ? '已启用：请求走酒馆后端转发，绕过浏览器跨域限制。再点一次即可关闭。'
+                : '开启后请求改走酒馆后端转发（可解决 Failed to fetch / 跨域问题）';
+        });
+    });
+}
+
 async function callOpenAI(prompt, api, signal, replyMax, onDelta, scope) {
-    const url = openAiEndpoint(api.url, '/chat/completions');
+    const useProxy = stProxyOn(scope);
+    const url = useProxy ? '/api/backends/chat-completions/generate' : openAiEndpoint(api.url, '/chat/completions');
     const plan = applyBreakthrough({}, normalizeMessages(prompt));
     /* 真要挂 tools 时正文在 tool_calls 里、而且不能流式，整段生成完才有内容；
        这段时间回复框空着像卡死，先写一条「正在处理」提示（不挂 tools 就完全不显示）。 */
@@ -4466,10 +4505,46 @@ async function callOpenAI(prompt, api, signal, replyMax, onDelta, scope) {
        那种模式下正文在 tool_calls 里，流式分片拼起来很容易缺内容。 */
     const wantStream = !!onDelta && !plan.tools;
     if (wantStream) body.stream = true;
+    /* 走酒馆后端代理：把请求交给 ST 的 /api/backends/chat-completions/generate。
+       这里必须用 custom 渠道 + custom_include_headers 带 Authorization —— 这是智绘姬本体的做法。
+       用 openai 渠道 + reverse_proxy/proxy_password 会走 ST 自己的密钥逻辑，实测上游回 Unauthorized。 */
+    let reqHeaders = apiHeaders(api);
+    let reqBody = body;
+    if (useProxy) {
+        /* ⚠ custom_include_headers 必须是 YAML 字符串，不能是对象：
+           酒馆后端用 mergeObjectWithYaml(headers, body.custom_include_headers) 处理它，
+           里面直接调 yaml.parse(yamlString)，传对象会解析失败、又被 catch 静默吞掉，
+           结果 Authorization 根本没加进去 —— 上游就回「无效或缺失 API Key」。
+           所以这里拼成 "Key: Value" 多行 YAML 文本。 */
+        const incLines = [];
+        const cleanKey = String(api.key || '').trim();
+        if (cleanKey) incLines.push('Authorization: "Bearer ' + cleanKey.replace(/"/g, '\\"') + '"');
+        if (api.customHeaders && typeof api.customHeaders === 'object') {
+            Object.keys(api.customHeaders).forEach((k) => {
+                const v = api.customHeaders[k];
+                if (k && v !== undefined && v !== null) incLines.push(k + ': "' + String(v).replace(/"/g, '\\"') + '"');
+            });
+        }
+        reqHeaders = getRequestHeaders();
+        reqBody = {
+            chat_completion_source: 'custom',
+            custom_url: String(api.url || '').replace(/\/+$/, ''),
+            custom_include_headers: incLines.join('\n'),
+            model: api.model,
+            messages: plan.messages,
+            temperature: api.temperature
+        };
+        if (body.max_tokens) reqBody.max_tokens = body.max_tokens;
+        if (body.stream) reqBody.stream = true;
+        if (body.tools) { reqBody.tools = body.tools; reqBody.tool_choice = body.tool_choice; }
+        /* key 读不到时上游只会回一个 Unauthorized，这里提前说清楚，省得瞎猜 */
+        if (!cleanKey) log('⚠ 走酒馆后端代理，但这份 LLM 配置没读到 API Key（上游大概率回 Unauthorized）：去 LLM 页签确认 key 已填写', 'error');
+        else log('走酒馆后端代理：' + (String(api.url || '').replace(/\/+$/, '')) + ' · key 长度 ' + cleanKey.length);
+    }
     const res = await fetch(url, {
         method: 'POST',
-        headers: apiHeaders(api),
-        body: JSON.stringify(body),
+        headers: reqHeaders,
+        body: JSON.stringify(reqBody),
         signal
     });
     if (!res.ok) {
@@ -4485,10 +4560,11 @@ async function callOpenAI(prompt, api, signal, replyMax, onDelta, scope) {
             if (signal && signal.aborted) throw new Error('已手动中断');
             /* 流式失败：重新发一次非流式请求，保证功能不因为流式挂掉 */
             delete body.stream;
+            if (useProxy) delete reqBody.stream;
             const res2 = await fetch(url, {
                 method: 'POST',
-                headers: apiHeaders(api),
-                body: JSON.stringify(body),
+                headers: reqHeaders,
+                body: JSON.stringify(useProxy ? reqBody : body),
                 signal
             });
             const raw2 = await res2.text();
@@ -8153,6 +8229,7 @@ function profileCardHtml(scope) {
         '      </div>',
         '      <div class="dna-actions">',
         '        <button class="st-chatu8-btn" ' + k('gotoLLM') + '><i class="fa-solid fa-arrow-right-to-bracket"></i>去 LLM 页签编辑</button>',
+        '        <button class="st-chatu8-btn dna-proxy-btn" ' + k('stProxy') + ' title="开启后请求改走酒馆后端转发（可解决 Failed to fetch / 跨域问题）"><i class="fa-solid fa-server"></i><span ' + k('stProxyLabel') + '>酒馆后端代理</span></button>',
         '      </div>',
         '    </div>'
     ].join('\n');
@@ -8765,6 +8842,7 @@ const PANEL_HTML = `
       </div>
       <div class="dna-actions">
         <button class="st-chatu8-btn" data-dna="gotoLLM"><i class="fa-solid fa-arrow-right-to-bracket"></i>去 LLM 页签编辑</button>
+        <button class="st-chatu8-btn dna-proxy-btn" data-dna="stProxy" title="开启后请求改走酒馆后端转发（可解决 Failed to fetch / 跨域问题）"><i class="fa-solid fa-server"></i><span data-dna="stProxyLabel">酒馆后端代理</span></button>
       </div>
       
     </div>
@@ -9215,7 +9293,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.2</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.3</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10695,7 +10773,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.2';
+const DNA_VERSION = '3.0.3';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -11494,6 +11572,18 @@ function bindPanel() {
     const doUpdBtn = tab.querySelector('[data-dna="doUpdate"]');
     if (doUpdBtn) doUpdBtn.addEventListener('click', () => applyDnaUpdate());
     renderUpdateState(S.remoteVersion || '', !!S.updateAvailable, 'init');
+    try {
+        ['lib', 'gen', 'ranobe'].forEach((sc) => {
+            const pb = tab.querySelector('[data-dna="' + dkey(sc, 'stProxy') + '"]');
+            if (!pb) return;
+            pb.addEventListener('click', () => {
+                const willOn = !stProxyOn(sc);
+                setStProxy(sc, willOn);
+                toast(willOn ? '已启用酒馆后端代理：请求改由酒馆转发' : '已关闭酒馆后端代理：恢复前端直连', willOn ? 'success' : 'info');
+            });
+        });
+        renderStProxyBtns();
+    } catch (e) { /* 忽略 */ }
     try {
         renderDnaChangelog();
         const logToggle = tab.querySelector('[data-dna="logToggle"]');
@@ -12848,7 +12938,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13035,6 +13125,14 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.0.3',
+        date: '2026-12-03',
+        changes: [
+            '新增：各页签「LLM 配置」下方新增「酒馆后端代理」开关，开启后 AI 请求改由酒馆后端转发',
+            '修复：前端直连第三方 API 时被浏览器跨域预检拦下、报 Failed to fetch 无法生成的问题'
+        ]
+    },
+    {
         version: '3.0.2',
         date: '2026-12-03',
         changes: [
@@ -13102,7 +13200,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.2';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.3';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

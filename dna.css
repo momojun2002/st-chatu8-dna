@@ -3804,3 +3804,18 @@ dialog.dna-modal-mask::backdrop {
 /* ===== 署名「漠漠君」：独占一行，落在操作按钮上方 ===== */
 #st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions{flex-flow:row wrap;justify-content:flex-end}
 #st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions .dna-author-mark{flex:0 0 100%;order:-1;text-align:right;font-size:.7rem;line-height:1.25;letter-spacing:.12em;opacity:.5;margin:0 0 3px}
+
+/* ===== 更新日志 ===== */
+#st-chatu8-settings #dna-tab .dna-log-wrap{margin-top:10px;padding-top:8px;border-top:1px dashed var(--st-chatu8-border-color,rgba(128,128,128,.3))}
+#st-chatu8-settings #dna-tab .dna-log-toggle{display:flex;align-items:center;gap:6px;width:100%;padding:6px 2px;background:none;border:0;cursor:pointer;font-size:.86rem;font-weight:600;color:var(--st-chatu8-text-secondary,inherit)}
+#st-chatu8-settings #dna-tab .dna-log-toggle .dna-log-arrow{margin-left:auto;font-size:.72rem;transition:transform .18s}
+#st-chatu8-settings #dna-tab .dna-log-toggle.open .dna-log-arrow{transform:rotate(180deg)}
+#st-chatu8-settings #dna-tab .dna-log-list{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+#st-chatu8-settings #dna-tab .dna-log-entry{padding:8px 10px;border-left:3px solid var(--st-chatu8-accent-primary,#4a90e2);background:rgba(128,128,128,.08);border-radius:0 6px 6px 0}
+#st-chatu8-settings #dna-tab .dna-log-ver{display:flex;align-items:center;gap:6px;font-weight:700;font-size:.88rem}
+#st-chatu8-settings #dna-tab .dna-log-badge{font-size:.66rem;padding:1px 6px;border-radius:999px;background:var(--st-chatu8-accent-primary,#4a90e2);color:#fff;font-weight:600}
+#st-chatu8-settings #dna-tab .dna-log-badge-cur{background:var(--st-chatu8-text-secondary,#8a94a6)}
+#st-chatu8-settings #dna-tab .dna-log-date{margin-left:auto;font-size:.72rem;font-weight:400;opacity:.55}
+#st-chatu8-settings #dna-tab .dna-log-changes{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
+#st-chatu8-settings #dna-tab .dna-log-changes li{display:flex;gap:6px;font-size:.81rem;line-height:1.55;opacity:.92}
+#st-chatu8-settings #dna-tab .dna-log-changes li i{flex:0 0 auto;width:14px;text-align:center;font-size:.75rem;opacity:.85;margin-top:2px}

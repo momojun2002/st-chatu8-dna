@@ -3698,6 +3698,22 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 #st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions{flex-flow:row wrap;justify-content:flex-end}
 #st-chatu8-settings #dna-tab .dna-status-section .dna-sec-actions .dna-author-mark{flex:0 0 100%;order:-1;text-align:right;font-size:.7rem;line-height:1.25;letter-spacing:.12em;opacity:.5;margin:0 0 3px}
 
+
+/* ===== 更新日志 ===== */
+#st-chatu8-settings #dna-tab .dna-log-wrap{margin-top:10px;padding-top:8px;border-top:1px dashed var(--st-chatu8-border-color,rgba(128,128,128,.3))}
+#st-chatu8-settings #dna-tab .dna-log-toggle{display:flex;align-items:center;gap:6px;width:100%;padding:6px 2px;background:none;border:0;cursor:pointer;font-size:.86rem;font-weight:600;color:var(--st-chatu8-text-secondary,inherit)}
+#st-chatu8-settings #dna-tab .dna-log-toggle .dna-log-arrow{margin-left:auto;font-size:.72rem;transition:transform .18s}
+#st-chatu8-settings #dna-tab .dna-log-toggle.open .dna-log-arrow{transform:rotate(180deg)}
+#st-chatu8-settings #dna-tab .dna-log-list{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+#st-chatu8-settings #dna-tab .dna-log-entry{padding:8px 10px;border-left:3px solid var(--st-chatu8-accent-primary,#4a90e2);background:rgba(128,128,128,.08);border-radius:0 6px 6px 0}
+#st-chatu8-settings #dna-tab .dna-log-ver{display:flex;align-items:center;gap:6px;font-weight:700;font-size:.88rem}
+#st-chatu8-settings #dna-tab .dna-log-badge{font-size:.66rem;padding:1px 6px;border-radius:999px;background:var(--st-chatu8-accent-primary,#4a90e2);color:#fff;font-weight:600}
+#st-chatu8-settings #dna-tab .dna-log-badge-cur{background:var(--st-chatu8-text-secondary,#8a94a6)}
+#st-chatu8-settings #dna-tab .dna-log-date{margin-left:auto;font-size:.72rem;font-weight:400;opacity:.55}
+#st-chatu8-settings #dna-tab .dna-log-changes{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
+#st-chatu8-settings #dna-tab .dna-log-changes li{display:flex;gap:6px;font-size:.81rem;line-height:1.55;opacity:.92}
+#st-chatu8-settings #dna-tab .dna-log-changes li i{flex:0 0 auto;width:14px;text-align:center;font-size:.75rem;opacity:.85;margin-top:2px}
+
 `;
         if (document.getElementById('dna-preset-entry-style')) return;
         const st = document.createElement('style');
@@ -9199,10 +9215,18 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
+
+      <div class="dna-log-wrap">
+        <button type="button" class="dna-log-toggle open" data-dna="logToggle">
+          <i class="fa-solid fa-clock-rotate-left"></i><span>更新日志</span>
+          <i class="fa-solid fa-chevron-down dna-log-arrow"></i>
+        </button>
+        <div class="dna-log-list" data-dna="logList"></div>
+      </div>
     </div>
 
   </div>
@@ -10671,7 +10695,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0';
+const DNA_VERSION = '3.0.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -11470,6 +11494,18 @@ function bindPanel() {
     const doUpdBtn = tab.querySelector('[data-dna="doUpdate"]');
     if (doUpdBtn) doUpdBtn.addEventListener('click', () => applyDnaUpdate());
     renderUpdateState(S.remoteVersion || '', !!S.updateAvailable, 'init');
+    try {
+        renderDnaChangelog();
+        const logToggle = tab.querySelector('[data-dna="logToggle"]');
+        const logList = tab.querySelector('[data-dna="logList"]');
+        if (logToggle && logList) {
+            logList.style.display = logToggle.classList.contains('open') ? '' : 'none';
+            logToggle.addEventListener('click', () => {
+                const open = logToggle.classList.toggle('open');
+                logList.style.display = open ? '' : 'none';
+            });
+        }
+    } catch (e) { /* 忽略 */ }
     tab.querySelector('[data-dna="clearTest"]').addEventListener('click', () => {
         ['testInput', 'testCleaned', 'testPrompt', 'testResult'].forEach((k) => setTestField(k, ''));
         testHint('');
@@ -12808,10 +12844,11 @@ function boot() {
     followCardWorldBook().then((changed) => { if (changed) loadGenSource(); }).catch(() => { /* 忽略 */ });
     /* 发送数据：必须在智绘姬注册监听之前排到最前面，所以尽早就装 */
     installSendHooks();
+    startClickTriggerWatcher();
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -12841,16 +12878,13 @@ if (document.readyState === 'loading') {
 let dnaStandalone = null;
 
 function openDnaStandalone() {
-    /* 智绘姬在的话，直接用它自己的面板更一致（用户熟悉的入口和布局） */
-    if (document.querySelector('#ch-settings-modal') && injectIntoChatu8()) {
-        const modal = document.querySelector('#ch-settings-modal');
-        try { modal.style.display = 'flex'; } catch (e) { /* 忽略 */ }
-        const link = modal.querySelector('.st-chatu8-nav-link[data-tab="dna"]');
-        if (link) { try { link.click(); } catch (e) { /* 忽略 */ } }
-        return true;
-    }
+    /* 这里绝对不能再"硬开"智绘姬的 #ch-settings-modal：
+       只把它的 display 改成 flex 会绕过智绘姬自己的打开流程 —— 面板高度算不出来（只占半屏），
+       关闭逻辑也不生效（点关闭 / 点返回都没反应）。档案库请从智绘姬设置面板里的「档案库」页签进；
+       这个函数只负责在没有智绘姬的环境里提供我们自己的独立弹窗。 */
     if (dnaStandalone) {
         dnaStandalone.classList.add('is-open');
+        try { dnaStandalone.style.display = 'flex'; } catch (e) { /* 忽略 */ }
         try { bindPanel(); renderList(); renderTemplateUI(); } catch (e) { /* 忽略 */ }
         return true;
     }
@@ -12864,10 +12898,26 @@ function openDnaStandalone() {
         '</div>' +
         '<div id="st-chatu8-settings" class="dna-standalone-body"><div id="dna-tab" class="dna-standalone-tab">' + PANEL_HTML + '</div></div>' +
         '</div>';
+    /* 关键样式用内联兜底：万一 dna.css 被浏览器缓存成旧版本，也不会退化成"只占半屏" */
+    try {
+        mask.style.position = 'fixed';
+        mask.style.inset = '0';
+        mask.style.zIndex = '100000';
+        mask.style.display = 'flex';
+        mask.style.alignItems = 'center';
+        mask.style.justifyContent = 'center';
+        mask.style.padding = '12px';
+        mask.style.background = 'rgba(0,0,0,.55)';
+    } catch (e) { /* 忽略 */ }
     document.body.appendChild(mask);
     dnaStandalone = mask;
     mask.classList.add('is-open');
-    const close = () => mask.classList.remove('is-open');
+    const close = () => {
+        try { mask.style.display = 'none'; } catch (e) { /* 忽略 */ }
+        mask.classList.remove('is-open');
+    };
+    /* 顶部「×」和点遮罩空白处都能关；ESC 也能关（下面单独绑） */
+    mask.setAttribute('data-dna-closable', '1');
     mask.querySelector('.dna-standalone-close').addEventListener('click', close);
     mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
     document.addEventListener('keydown', (e) => {
@@ -12913,8 +12963,146 @@ function ensureDnaFloorButtons() {
     setInterval(draw, 4000);
 }
 
+/* ------------------------------ 智绘姬「连点正文」气泡：插入「档案生成」 ------------------------------ */
+/* 智绘姬的 click-trigger 气泡每次翻页都会把按钮全部删掉重建（renderPage 里 existingButtons.forEach(btn=>btn.remove())），
+   所以我们不改它的源码，只监听气泡重建、把自己的按钮补回去：只在第一页、紧跟「图片生成」后面。 */
+let dnaLastMesEl = null;
+function dnaTrackLastMes() {
+    if (dnaTrackLastMes.bound) return;
+    dnaTrackLastMes.bound = true;
+    /* 捕获阶段记录最后一次点到的楼层：点气泡按钮时用它定位 mesid */
+    document.addEventListener('click', (e) => {
+        const t = e.target;
+        const mes = (t && t.closest) ? t.closest('.mes[mesid]') : null;
+        if (mes) dnaLastMesEl = mes;
+    }, true);
+}
+function dnaMesidOf(el) {
+    if (!el) return null;
+    const v = el.getAttribute('mesid');
+    return (v == null || v === '') ? null : Number(v);
+}
+function dnaCloseClickTrigger() {
+    try {
+        const bb = document.querySelector('.st-chatu8-click-trigger-bubble');
+        if (bb) bb.remove();
+        const ov = document.querySelector('.st-chatu8-click-trigger-overlay');
+        if (ov) ov.remove();
+    } catch (e) { /* 忽略 */ }
+}
+function ensureClickTriggerDnaButton() {
+    document.querySelectorAll('.st-chatu8-click-trigger-bubble').forEach((bubble) => {
+        const btns = bubble.querySelectorAll('.st-chatu8-click-trigger-button');
+        if (!btns.length) return;
+        const first = btns[0];
+        const mine = bubble.querySelector('.dna-click-trigger-btn');
+        /* 第一页第一个按钮是「图片生成」才插；翻到第二页就撤掉，免得占位 */
+        const onFirstPage = /图片生成/.test(first.textContent || '');
+        if (!onFirstPage) { if (mine) mine.remove(); return; }
+        if (mine) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'st-chatu8-click-trigger-button dna-click-trigger-btn';
+        b.innerHTML = '<i class="fa-solid fa-dna"></i><span>档案生成</span>';
+        b.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const mesid = dnaMesidOf(dnaLastMesEl);
+            dnaCloseClickTrigger();
+            if (mesid != null && typeof window.__DNA_RECORD_FLOOR__ === 'function') {
+                window.__DNA_RECORD_FLOOR__(mesid);
+            } else {
+                toast('没找到当前楼层，先点一下要建档的那层正文', 'error');
+            }
+        });
+        first.insertAdjacentElement('afterend', b);
+    });
+}
+function startClickTriggerWatcher() {
+    dnaTrackLastMes();
+    try {
+        const obs = new MutationObserver(() => {
+            /* 没气泡时几乎零开销 */
+            if (document.querySelector('.st-chatu8-click-trigger-bubble')) ensureClickTriggerDnaButton();
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    } catch (e) { /* 忽略 */ }
+    setInterval(ensureClickTriggerDnaButton, 1500);
+}
+
+/* ==================== 更新日志 ==================== */
+/* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
+   图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
+const DNA_CHANGELOG = [
+    {
+        version: '3.0.2',
+        date: '2026-12-03',
+        changes: [
+            '新增：发布包按版本号归档到 releases/vX.Y.Z 目录，历史版本保留、不再覆盖',
+            '优化：版本号与更新日志同步维护'
+        ]
+    },
+    {
+        version: '3.0.1',
+        date: '2026-12-03',
+        changes: [
+            '修复：从入口打开档案库时面板只占半屏、而且关不掉（不再硬开智绘姬设置面板）',
+            '移除：酒馆「扩展」菜单（魔法棒）里的「角色 DNA 档案库」入口',
+            '新增：智绘姬连点正文弹出的气泡里，在「图片生成」下方新增「档案生成」',
+            '新增：本「版本与更新」块里的更新日志'
+        ]
+    },
+    {
+        version: '3.0',
+        date: '2026-12-02',
+        changes: [
+            '新增：「版本与更新」——检查 GitHub 版本、发现新版亮红点、一键更新',
+            '新增：使用说明按钮上方显示作者「漠漠君」',
+            '优化：版本检查改成三源级联（raw / jsDelivr / GitHub API），某个源被墙也能查',
+            '优化：一键更新按真实安装路径自动匹配参数，git 安装的扩展能直接更新'
+        ]
+    },
+    {
+        version: '2.9.35',
+        date: '2026-12-01',
+        changes: [
+            '新增：档案库独立扩展形态（只读智绘姬配置，装智绘姬即自动挂载「档案库」页签）',
+            '新增：角色形态支持手动选择当前形态（列表里的图钉按钮）'
+        ]
+    }
+];
+
+function dnaLogIcon(change) {
+    const t = String(change || '');
+    if (/^(修复|fix)/i.test(t)) return 'fa-solid fa-wrench';
+    if (/^(新增|添加|新加|支持|add)/i.test(t)) return 'fa-solid fa-plus';
+    if (/^(优化|改进|improve)/i.test(t)) return 'fa-solid fa-bolt';
+    if (/^(更新|update)/i.test(t)) return 'fa-solid fa-box';
+    if (/^(移除|删除|取消|remove)/i.test(t)) return 'fa-solid fa-trash-can';
+    if (/^(更名|重命名|rename)/i.test(t)) return 'fa-solid fa-pen';
+    return 'fa-solid fa-angle-right';
+}
+
+function renderDnaChangelog() {
+    const box = document.querySelector('[data-dna="logList"]');
+    if (!box) return;
+    box.innerHTML = DNA_CHANGELOG.map((entry, i) => {
+        const isLatest = i === 0;
+        const isCurrent = String(entry.version) === String(DNA_VERSION);
+        const badge = isLatest
+            ? '<span class="dna-log-badge">最新</span>'
+            : (isCurrent ? '<span class="dna-log-badge dna-log-badge-cur">当前</span>' : '');
+        const items = (entry.changes || []).map((c) => '<li><i class="' + dnaLogIcon(c) + '"></i><span>' + esc(c) + '</span></li>').join('');
+        return '<div class="dna-log-entry' + (isLatest ? ' is-latest' : '') + '">' +
+            '<div class="dna-log-ver"><span class="dna-log-vernum">v' + esc(entry.version) + '</span>' + badge +
+            '<span class="dna-log-date">' + esc(entry.date || '') + '</span></div>' +
+            (items ? '<ul class="dna-log-changes">' + items + '</ul>' : '') +
+            '</div>';
+    }).join('');
+}
+
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

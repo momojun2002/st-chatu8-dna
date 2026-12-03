@@ -15,8 +15,8 @@
  * ============================================================ */
 const MODULE = 'st-chatu8-dna';
 const LOAD_FLAG = '__stChatu8DnaLoaded';
-const VERSION = '3.0';
-const CACHE_TAG = '3.0-1';
+const VERSION = '3.0.2';
+const CACHE_TAG = '3.0.2-1';
 
 function toast(kind, msg) {
     try {
@@ -120,33 +120,6 @@ async function loadDna() {
     }
 }
 
-/* 扩展菜单入口：酒馆「扩展」下拉里的「角色 DNA 档案库」 */
-function addMenuEntry() {
-    const mount = () => {
-        const menu = document.getElementById('extensionsMenu');
-        if (!menu) return false;
-        if (menu.querySelector('.dna-menu-entry')) return true;
-        const item = document.createElement('div');
-        item.className = 'list-group-item flex-container flexGap5 interactable dna-menu-entry';
-        item.tabIndex = 0;
-        item.innerHTML = '<div class="fa-solid fa-dna extensionsMenuExtensionButton"></div><span>角色 DNA 档案库</span>';
-        item.addEventListener('click', () => {
-            if (typeof globalThis.__ST_CHATU8_DNA_OPEN__ === 'function') {
-                globalThis.__ST_CHATU8_DNA_OPEN__();
-            } else {
-                toast('error', '档案库还没加载完，稍等一下再点');
-            }
-            try { globalThis.jQuery && globalThis.jQuery('#extensionsMenu').hide(); } catch (e) { /* 忽略 */ }
-        });
-        menu.appendChild(item);
-        return true;
-    };
-    if (mount()) return;
-    const obs = new MutationObserver(() => { if (mount()) obs.disconnect(); });
-    obs.observe(document.body, { childList: true, subtree: true });
-    setTimeout(() => obs.disconnect(), 120000);
-}
-
 (function main() {
     const settings = stSettings();
     if (settings && !settings[MODULE]) settings[MODULE] = {};
@@ -154,12 +127,11 @@ function addMenuEntry() {
     /* 等所有扩展脚本落地再判断，避免和融合版抢跑出现两份实例 */
     setTimeout(async () => {
         const ok = await loadDna();
-        addMenuEntry();
         if (ok) {
             try {
                 if (settings && !settings[MODULE].welcomed) {
                     settings[MODULE].welcomed = true;
-                    toast('info', '已启用：打开智绘姬设置面板，左侧会看到「档案库」页签；也可以从「扩展」菜单里的「角色 DNA 档案库」打开独立面板。');
+                    toast('info', '已启用：打开智绘姬设置面板，左侧会看到「档案库」页签。');
                 }
             } catch (e) { /* 忽略 */ }
         }

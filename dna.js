@@ -592,11 +592,11 @@ function setGlobalRecord(name, on) {
     if (!name) return false;
     const curKey = cardKey();
     const cur = bucket(curKey, true);
-    if (!cur) return false;
+    if (!cur) { toast('找不到当前档案库：先选中一张角色卡，或先建一条档案再试', 'error'); return false; }
     if (on) {
         const rec = cur.entries[name] || (S.records[SHARED] && S.records[SHARED].entries && S.records[SHARED].entries[name]);
-        if (!rec) return false;
-        if (rec._global) return false;
+        if (!rec) { toast('找不到「' + name + '」这条档案，可能刚被删掉了', 'error'); return false; }
+        if (rec._global) { toast('「' + name + '」已经是全局角色了', 'info'); return false; }
         if (curKey === SHARED) {
             rec._global = true;
         } else {
@@ -9303,7 +9303,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.5</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.6</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10783,7 +10783,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.5';
+const DNA_VERSION = '3.0.6';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12939,6 +12939,9 @@ function boot() {
     /* 楼层倒计时：消息落地后补一次（让这一层尽快算进去），另有 2 秒轮询兜底 */
     eventSource.on(event_types.MESSAGE_RECEIVED, () => { setTimeout(cdTick, 400); });
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
+    /* 只换角色卡、会话没变时，酒馆不一定发 CHAT_CHANGED，列表就会停在上一张卡，
+       看起来像"设为全局的角色在别的卡里不见了"。所以这个事件也跟一遍。 */
+    try { eventSource.on(event_types.CHARACTER_CHANGED, onChatChanged); } catch (e) { /* 老版本没有这个事件就算了 */ }
     cdStart();
     /* 启动时先按当前角色卡对一次世界书 */
     followCardWorldBook().then((changed) => { if (changed) loadGenSource(); }).catch(() => { /* 忽略 */ });
@@ -12948,7 +12951,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.5 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13145,6 +13148,14 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.0.6',
+        date: '2026-12-04',
+        changes: [
+            '修复：切换角色卡后档案列表不刷新，导致「设为全局」的角色在别的角色卡里看起来不见了',
+            '优化：设为 / 取消全局失败时给出明确提示，不再点了完全没反应'
+        ]
+    },
+    {
         version: '3.0.5',
         date: '2026-12-03',
         changes: [
@@ -13234,7 +13245,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.5';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.6';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

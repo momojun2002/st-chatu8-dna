@@ -4130,8 +4130,6 @@ function parseProfileList(txt) {
         const names = list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3);
         list = [];
         const why = '没检测到结束标签 </dna_archives>';
-        const tip = 'AI 返回被截断（' + why + '）：本轮整份回复不收录' + (n ? '，已丢弃 ' + n + ' 条' : '');
-        try { toast(tip, 'error'); } catch (e) { /* 忽略 */ }
         log('判定为截断：' + why + ' → 本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
         log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次；也确认预设里「防截断」那条没被删', 'error');
     }
@@ -7238,6 +7236,13 @@ async function runScan(opts) {
             throw e;
         }
         const list = parseProfileList(raw);
+        if (lastProfileTruncated) {
+            /* 截断：整份不收录，同时要在屏幕上方给一条醒目的横幅，
+               否则日志里的警告很容易被忽略，看起来就像"什么都没发生"。 */
+            appendAiReplyMeta('lib', '被截断，本轮不收录');
+            dnaBanner('建档失败，此次记录被截断', 'err', 4200);
+            return;
+        }
         if (!list) {
             appendAiReplyMeta('lib', '解析失败，看原文');
             log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
@@ -8266,6 +8271,11 @@ async function onLibDna(tag) {
             throw e;
         }
         const list = parseProfileList(raw);
+        if (lastProfileTruncated) {
+            appendAiReplyMeta('ranobe', '被截断，本轮不收录');
+            dnaBanner('建档失败，此次记录被截断', 'err', 4200);
+            return;
+        }
         if (!list) {
             appendAiReplyMeta('ranobe', '解析失败，看原文');
             log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
@@ -9470,7 +9480,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.1.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.1.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10230,6 +10240,12 @@ async function onGenDna(mode) {
                 throw e;
             }
             const list = parseProfileList(raw);
+            if (lastProfileTruncated) {
+                appendAiReplyMeta('gen', '被截断，本轮不收录');
+                dnaBanner('建档失败，此次记录被截断', 'err', 4200);
+                if (jobs.length === 1) return;
+                continue;
+            }
             if (!list) {
                 appendAiReplyMeta('gen', '解析失败，看原文');
                 log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
@@ -10946,7 +10962,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.1.0';
+const DNA_VERSION = '3.1.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13220,7 +13236,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.1.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.1.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13417,6 +13433,14 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.1.1',
+        date: '2026-12-04',
+        changes: [
+            '改进：AI 输出被截断时，屏幕上方直接弹「建档失败，此次记录被截断」横幅（以前只写日志，容易看漏）',
+            '优化：截断时不再继续走后面流程，也不会再被「建档成功」横幅盖住'
+        ]
+    },
+    {
         version: '3.1.0',
         date: '2026-12-04',
         changes: [
@@ -13552,7 +13576,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.1.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.1.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

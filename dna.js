@@ -76,6 +76,7 @@ const NO_CARD = '__no_card__';
 const DEFAULTS = {
     enabled: false,
     followMode: 'chat',        // 档案按什么分库：global=全局共用一份 / card=跟随角色卡（同卡各存档共用） / chat=跟随角色卡存档（每个存档一份）
+    globalOffCards: {},        // 哪些角色卡关掉了「全局角色」栏位：{ 角色卡标识: true }
     updateExisting: true,      // AI自动更新档案库：同名角色按当前剧情更新
     libStream: true,           // 档案库流式输出：开着能实时看到 AI 写的字；关掉就等整段回来（只影响档案库）
     scanDepth: 3,              // 每次扫最近 N 层
@@ -588,7 +589,7 @@ function libOfName(name) {
 }
 
 /* 设为全局 / 取消全局：档案本体搬进或搬出共用库，不复制两份，免得各说各话 */
-function setGlobalRecord(name, on) {
+function setGlobalRecord(name, on, force) {
     if (!name) return false;
     const curKey = cardKey();
     const cur = bucket(curKey, true);
@@ -601,7 +602,12 @@ function setGlobalRecord(name, on) {
             rec._global = true;
         } else {
             const g = bucket(SHARED, true);
-            if (g.entries[name] && g.entries[name] !== rec) { toast('全局库里已经有同名角色了：' + name, 'error'); return false; }
+            if (g.entries[name] && g.entries[name] !== rec) {
+                /* 同名一律不上传，避免两边打架。要传就把其中一个改名，或先取消那条的全局。 */
+                toast('全局库里已经有同名角色「' + name + '」了，不能重复设为全局', 'error');
+                log('未上传：全局库里已有同名角色「' + name + '」', 'error');
+                return false;
+            }
             rec._global = true;
             g.entries[name] = rec;
             delete cur.entries[name];
@@ -634,12 +640,19 @@ function setGlobalRecord(name, on) {
 }
 
 function toggleGlobalRecord(name) {
-    return setGlobalRecord(name, !isGlobalName(name));
+    /* 判断「这条是不是全局角色」看记录自己的 _global 标记，
+       不能看"名字在不在全局库里"—— 副本同名但身份不同。
+       同名冲突（本卡已有 + 全局已有同名）直接由 setGlobalRecord 挡掉，只给提示，绝不覆盖。 */
+    const rec = currentEntries()[name];
+    if (rec && rec._global) return setGlobalRecord(name, false);
+    return setGlobalRecord(name, true);
 }
 
 function currentEntries() {
     const b = bucket(cardKey(), false);
     const local = (b && b.entries) || {};
+    /* 本角色卡关掉了「全局角色」栏位 → 这些档案不显示、也不参与发送 */
+    if (!globalBoxOn()) return local;
     const gl = globalEntries();
     if (!Object.keys(gl).length) return local;
     /* 浅合并：值还是原来那些对象引用，所以直接改 rec._locked 这类字段照样落到真身上；
@@ -3724,6 +3737,23 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 /* ===== 酒馆后端代理按钮 ===== */
 #st-chatu8-settings #dna-tab .dna-proxy-btn.is-on{background:var(--st-chatu8-success-color,#46c07a);border-color:var(--st-chatu8-success-color,#46c07a);color:#fff}
 #st-chatu8-settings #dna-tab .dna-proxy-btn.is-on:hover{filter:brightness(1.06)}
+
+
+/* ===== 全局角色栏位 ===== */
+#st-chatu8-settings #dna-tab .dna-global-box{margin-bottom:10px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.3));border-radius:8px;overflow:hidden;background:rgba(128,128,128,.05)}
+#st-chatu8-settings #dna-tab .dna-global-box.is-off{opacity:.85}
+#st-chatu8-settings #dna-tab .dna-global-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:rgba(128,128,128,.1);border-bottom:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.22))}
+#st-chatu8-settings #dna-tab .dna-global-title{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:.88rem}
+#st-chatu8-settings #dna-tab .dna-global-toggle.is-on{background:var(--st-chatu8-accent-primary,#4a90e2);border-color:var(--st-chatu8-accent-primary,#4a90e2);color:#fff}
+#st-chatu8-settings #dna-tab .dna-global-list{padding:6px}
+#st-chatu8-settings #dna-tab .dna-global-empty{padding:10px;font-size:.82rem;line-height:1.6;opacity:.7}
+#st-chatu8-settings #dna-tab .dna-mini-copy{color:var(--st-chatu8-accent-primary,#4a90e2)}
+
+
+/* ===== 全局角色条目上的「复制到本卡」：单独一个带文字的按钮，不跟小图标挤在一排 ===== */
+#st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;font-size:.74rem;line-height:1;cursor:pointer;border-radius:6px;border:1px solid var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-accent-primary,#4a90e2);background:transparent}
+#st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local:hover{background:var(--st-chatu8-accent-primary,#4a90e2);border-color:var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-text-highlight,#fff)}
+#st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local i{font-size:.72rem}
 
 `;
         if (document.getElementById('dna-preset-entry-style')) return;
@@ -9303,7 +9333,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.6</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.7</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10783,7 +10813,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.6';
+const DNA_VERSION = '3.0.7';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -11683,6 +11713,12 @@ function bindPanel() {
     }
 
     tab.querySelector('[data-dna="list"]').addEventListener('click', (e) => {
+        /* 栏位开关按钮不在 .dna-item 里面，必须先单独处理 */
+        if (e.target.closest('[data-act="globalToggle"]')) {
+            e.stopPropagation();
+            setGlobalBox(!globalBoxOn());
+            return;
+        }
         const row = e.target.closest('.dna-item');
         if (!row) return;
         const name = row.dataset.name;
@@ -11729,6 +11765,11 @@ function bindPanel() {
         if (e.target.closest('[data-act="global"]')) {
             e.stopPropagation();
             toggleGlobalRecord(name);
+            return;
+        }
+        if (e.target.closest('[data-act="copyLocal"]')) {
+            e.stopPropagation();
+            copyGlobalToLocal(name);
             return;
         }
         if (e.target.closest('[data-act="export"]')) {
@@ -11928,6 +11969,134 @@ function hitSearch(x, q, entries) {
     return bag.some((v) => String(v == null ? '' : v).toLowerCase().indexOf(q) >= 0);
 }
 
+/* 单条档案的列表行 HTML（从 renderList 里抽出来，全局角色栏位和普通列表共用同一套渲染）。 */
+function dnaItemHtml(x, entries, gMap, selected, opt) {
+        const n = x.name;
+        const rec = entries[n] || {};
+        const active = (selected === n) ? ' dna-item-active' : '';
+        const lk = !!rec._locked;
+        const forced = !!rec._forceSend;
+        const fi = x.info;
+        const aliases = aliasSplit(rec[ALIAS_FIELD]);
+        const aliasHtml = aliases.length
+            ? '<span class="dna-item-alias" title="别称：' + esc(aliases.join(ALIAS_SEP)) + '">' + esc(aliases.join(ALIAS_SEP)) + '</span>'
+            : '';
+        /* 形态档案：显示「本名 · 形态名」+ 状态徽标，一眼看出是同一个人的不同形态 */
+        const nameHtml = fi.isForm
+            ? ('<span class="dna-form-base">' + esc(fi.base) + '</span>' +
+                (fi.form ? '<span class="dna-form-sep">·</span><span class="dna-form-name">' + esc(fi.form) + '</span>' : '') +
+                (fi.tag ? '<span class="dna-form-tag' +
+                    (fi.isCurrent ? ' is-cur' : (fi.isSealed ? ' is-seal' : '')) + '">' + esc(fi.tag) + '</span>' : ''))
+            : esc(n);
+        /* 第二行小字：更新时间 + 这条现在的状态（强制发送 / 已锁定） */
+        const subBits = [esc(fmtTime(rec._updated))];
+        if (forced) subBits.push('强制发送');
+        if (rec._global) subBits.push('全局');
+        if (lk) subBits.push('已锁定');
+        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + '" data-name="' + esc(n) + '">' +
+            '<span class="dna-item-main">' +
+            '<span class="dna-item-name-row">' +
+            '<span class="dna-item-name">' + (lk ? '<i class="fa-solid fa-lock dna-lock-ico"></i>' : '') + nameHtml + aliasHtml + '</span>' +
+            (fi.isForm && !fi.isCurrent && !fi.isSealed
+                ? '<button class="dna-mini dna-mini-formcur" data-act="formcur" title="手动设为当前形态：切换后发送数据优先带这个形态，同组其它形态自动标成 [非当前]"><i class="fa-solid fa-thumbtack"></i></button>'
+                : '') +
+            (opt ? '<button class="dna-mini dna-copy-to-local" data-act="copyLocal" title="把这条全局角色复制一份到当前角色卡的档案库（全局那份原样不动）"><i class="fa-solid fa-clone"></i><span>复制到本卡</span></button>' : '') +
+            '</span>' +
+            '<span class="dna-item-sub">' + subBits.join(' · ') + '</span>' +
+            '</span>' +
+            '<span class="dna-item-acts">' +
+            '<button class="dna-mini dna-mini-lock' + (lk ? ' is-locked' : '') + '" data-act="lock" title="' +
+            (lk ? '已锁定：AI 不会改这条（点一下解锁）' : '未锁定：点一下锁住，AI 就不会再改这条') + '">' +
+            '<i class="fa-solid ' + (lk ? 'fa-lock' : 'fa-lock-open') + '"></i></button>' +
+            /* 点亮与否只看「这条记录自己有没有 _global 标记」，不看"名字在不在全局库里"：
+               从全局复制过来的副本是同名但不同身份，它本身就是本卡档案，应该显示成「未全局」。
+               全局区里传进来的就是全局那份，_global 为真，自然是亮的。 */
+            '<button class="dna-mini dna-mini-global' + (rec._global ? ' is-on' : '') + '" data-act="global" title="' +
+            (rec._global ? '已是全局角色：任何角色卡与存档都能看到这条（点一下取消）' : (gMap[n] ? '本卡档案：全局库里已经有同名角色，不能再设为全局' : '设为全局角色：以后任何角色卡、任何存档都能看到这条档案')) + '">' +
+            '<i class="fa-solid fa-globe"></i></button>' +
+            '<button class="dna-mini dna-mini-force' + (forced ? ' is-on' : '') + '" data-act="force" title="' +
+            (forced ? '强制发送已开：以后每次发送都会带上这条（不管正文提没提到）' : '强制发送：打开后每次发送都会带上这条档案，不管正文提没提到') + '">' +
+            '<i class="fa-solid fa-paper-plane"></i></button>' +
+            '<button class="dna-mini" data-act="edit" title="编辑这条档案：名字 + 所有字段内容"><i class="fa-solid fa-pen"></i></button>' +
+            '<button class="dna-mini dna-mini-export" data-act="export" title="导出这一条档案（.json 文件）"><i class="fa-solid fa-file-export"></i></button>' +
+            '<button class="dna-mini dna-mini-del" data-act="del" title="删除">×</button>' +
+            '</span>' +
+            '</div>';
+}
+
+/* ---------- 全局角色栏位（每张角色卡可以单独关掉） ---------- */
+function globalBoxOn() {
+    const off = S.globalOffCards;
+    if (!off || typeof off !== 'object') return true;
+    return !off[cardBaseKey()];
+}
+
+function setGlobalBox(on) {
+    if (!S.globalOffCards || typeof S.globalOffCards !== 'object') S.globalOffCards = {};
+    const k = cardBaseKey();
+    if (on) delete S.globalOffCards[k];
+    else S.globalOffCards[k] = true;
+    saveSettings(true);
+    log(on ? '本角色卡已启用「全局角色」栏位' : '本角色卡已关闭「全局角色」栏位（这些档案不显示、也不参与发送）');
+    renderList();
+}
+
+/* 把一条全局角色复制一份到当前角色卡的档案库；全局那份原样不动 */
+function copyGlobalToLocal(name) {
+    /* 「全局共用一份」模式下当前库就是共用库本身，复制等于往同一个库里写同名条目，
+       看着就像什么都没发生，所以先说清楚。 */
+    if (cardKey() === SHARED) {
+        toast('当前是「全局共用一份」模式：所有档案本来就在同一个库里，不需要复制', 'info');
+        return false;
+    }
+    const g = S.records[SHARED];
+    const rec = g && g.entries && g.entries[name];
+    if (!rec) { toast('全局库里找不到「' + name + '」', 'error'); return false; }
+    const cur = bucket(cardKey(), true);
+    if (!cur) { toast('找不到当前档案库：先选中一张角色卡再试', 'error'); return false; }
+    /* 名字必须保持原样：DNA 档案是靠名字匹配角色 / 形态的，加「（副本）」会被当成另一个角色。
+       本卡已经有同名档案时问一句要不要覆盖，既不偷偷覆盖，也不改名。 */
+    if (cur.entries[name]) {
+        if (!confirm('本卡已经有「' + name + '」这条档案了。\n用全局那份覆盖它吗？（本卡原来的内容会被替换）')) {
+            toast('已取消，没有复制');
+            return false;
+        }
+    }
+    let copy;
+    try { copy = JSON.parse(JSON.stringify(rec)); } catch (e) { toast('复制失败：档案内容不是标准 JSON', 'error'); return false; }
+    delete copy._global;
+    copy._updated = Date.now();
+    cur.entries[name] = copy;
+    cur.updated = Date.now();
+    saveSettings(true);
+    log('已把全局角色「' + name + '」复制到当前档案库（同名，已覆盖或新建）');
+    toast('已复制到本卡档案库：' + name);
+    renderList();
+    return true;
+}
+
+/* 全局角色栏位：开关 + 列表。关掉时仍然显示这块（不然就再也开不回来了）。 */
+function dnaGlobalBoxHtml(on, glOrdered, entries, gMap, selected) {
+    const head = '<div class="dna-global-head">' +
+        '<span class="dna-global-title"><i class="fa-solid fa-globe"></i> 全局角色 <span class="dna-count">' + glOrdered.length + '</span></span>' +
+        '<button class="st-chatu8-btn dna-btn-sm dna-global-toggle' + (on ? ' is-on' : '') + '" data-act="globalToggle" title="' +
+        (on ? '本角色卡已启用：点一下关闭（关闭后这些档案在本卡不显示、也不参与发送）' : '本角色卡已关闭：点一下重新启用') + '">' +
+        (on ? '本卡已启用' : '本卡已关闭') + '</button>' +
+        '</div>';
+    let body;
+    if (!on) {
+        body = '<div class="dna-global-empty">本角色卡已关闭「全局角色」栏位：这些档案不显示、也不会参与发送。点右上角按钮可以重新启用。</div>';
+    } else if (!glOrdered.length) {
+        const hasAny = Object.keys(gMap || {}).length > 0;
+        body = '<div class="dna-global-empty">' + (hasAny
+            ? '没有匹配当前搜索的全局角色。'
+            : '这里还没有全局角色。在下面任意一条档案上点小地球图标，它就会挪到这里来，之后所有角色卡都能看到。') + '</div>';
+    } else {
+        body = '<div class="dna-global-list">' + glOrdered.map((y) => dnaItemHtml(y, gMap, gMap, selected, true)).join('') + '</div>';
+    }
+    return '<div class="dna-global-box' + (on ? '' : ' is-off') + '">' + head + body + '</div>';
+}
+
 function renderList() {
     /* 详情区的历史存档区靠注入的兜底样式，dna.css 被缓存时也不至于挤歪 */
     try { ensurePresetEntryStyle(); } catch (e) { /* 忽略 */ }
@@ -11973,66 +12142,33 @@ function renderList() {
         lkCnt.classList.toggle('dna-badge-warn', nLk > 0);
     }
 
-    if (!names.length) {
-        listBox.innerHTML = '<div class="dna-empty">'
-            + (q ? ('没有匹配「' + esc(String(searchTerm || '').trim()) + '」的档案。')
-                 : '这个档案库还是空的。点「立即记录」或等自动记录攒几条。')
-            + '</div>';
-        if (detail) { detail.style.display = 'none'; detail.innerHTML = ''; }
-        const sp0 = tab.querySelector('.dna-split');
-        if (sp0) sp0.classList.add('dna-split-solo');
-        return;
-    }
 
-    listBox.innerHTML = ordered.map((x) => {
-        const n = x.name;
-        const rec = entries[n] || {};
-        const active = (selected === n) ? ' dna-item-active' : '';
-        const lk = !!rec._locked;
-        const forced = !!rec._forceSend;
-        const fi = x.info;
-        const aliases = aliasSplit(rec[ALIAS_FIELD]);
-        const aliasHtml = aliases.length
-            ? '<span class="dna-item-alias" title="别称：' + esc(aliases.join(ALIAS_SEP)) + '">' + esc(aliases.join(ALIAS_SEP)) + '</span>'
-            : '';
-        /* 形态档案：显示「本名 · 形态名」+ 状态徽标，一眼看出是同一个人的不同形态 */
-        const nameHtml = fi.isForm
-            ? ('<span class="dna-form-base">' + esc(fi.base) + '</span>' +
-                (fi.form ? '<span class="dna-form-sep">·</span><span class="dna-form-name">' + esc(fi.form) + '</span>' : '') +
-                (fi.tag ? '<span class="dna-form-tag' +
-                    (fi.isCurrent ? ' is-cur' : (fi.isSealed ? ' is-seal' : '')) + '">' + esc(fi.tag) + '</span>' : ''))
-            : esc(n);
-        /* 第二行小字：更新时间 + 这条现在的状态（强制发送 / 已锁定） */
-        const subBits = [esc(fmtTime(rec._updated))];
-        if (forced) subBits.push('强制发送');
-        if (gMap[n]) subBits.push('全局');
-        if (lk) subBits.push('已锁定');
-        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + '" data-name="' + esc(n) + '">' +
-            '<span class="dna-item-main">' +
-            '<span class="dna-item-name-row">' +
-            '<span class="dna-item-name">' + (lk ? '<i class="fa-solid fa-lock dna-lock-ico"></i>' : '') + nameHtml + aliasHtml + '</span>' +
-            (fi.isForm && !fi.isCurrent && !fi.isSealed
-                ? '<button class="dna-mini dna-mini-formcur" data-act="formcur" title="手动设为当前形态：切换后发送数据优先带这个形态，同组其它形态自动标成 [非当前]"><i class="fa-solid fa-thumbtack"></i></button>'
-                : '') +
-            '</span>' +
-            '<span class="dna-item-sub">' + subBits.join(' · ') + '</span>' +
-            '</span>' +
-            '<span class="dna-item-acts">' +
-            '<button class="dna-mini dna-mini-lock' + (lk ? ' is-locked' : '') + '" data-act="lock" title="' +
-            (lk ? '已锁定：AI 不会改这条（点一下解锁）' : '未锁定：点一下锁住，AI 就不会再改这条') + '">' +
-            '<i class="fa-solid ' + (lk ? 'fa-lock' : 'fa-lock-open') + '"></i></button>' +
-            '<button class="dna-mini dna-mini-global' + (gMap[n] ? ' is-on' : '') + '" data-act="global" title="' +
-            (gMap[n] ? '已是全局角色：任何角色卡与存档都能看到这条（点一下取消）' : '设为全局角色：以后任何角色卡、任何存档都能看到这条档案') + '">' +
-            '<i class="fa-solid fa-globe"></i></button>' +
-            '<button class="dna-mini dna-mini-force' + (forced ? ' is-on' : '') + '" data-act="force" title="' +
-            (forced ? '强制发送已开：以后每次发送都会带上这条（不管正文提没提到）' : '强制发送：打开后每次发送都会带上这条档案，不管正文提没提到') + '">' +
-            '<i class="fa-solid fa-paper-plane"></i></button>' +
-            '<button class="dna-mini" data-act="edit" title="编辑这条档案：名字 + 所有字段内容"><i class="fa-solid fa-pen"></i></button>' +
-            '<button class="dna-mini dna-mini-export" data-act="export" title="导出这一条档案（.json 文件）"><i class="fa-solid fa-file-export"></i></button>' +
-            '<button class="dna-mini dna-mini-del" data-act="del" title="删除">×</button>' +
-            '</span>' +
-            '</div>';
-    }).join('');
+    /* 全局角色单独拉到上面一个栏位里，普通列表只放本卡自己的档案（不再混在一起）。
+       这个栏位是常驻的：即使本卡一条档案都没有、或者一个全局角色都没有，它也在，
+       否则空卡里连"这里能放全局角色"都看不到，也点不到开关。 */
+    const gOn = globalBoxOn();
+    const locBucket = bucket(cardKey(), false);
+    const locEntries = (locBucket && locBucket.entries) || {};
+    const inLocal = (n) => !!locEntries[n];
+    /* 两边都列：全局区永远是「全部全局角色」（复制到本卡后也不消失，它还是全局的）；
+       本卡列表列本卡自己的实体（含从全局复制过来的同名副本）和本卡独有的档案。 */
+    const glOrdered = Object.keys(gMap)
+        .filter((n) => !q || hitSearch({ name: n, info: formInfo(n) }, q, gMap))
+        .map((n) => ({ name: n, info: formInfo(n) }));
+    const locOrdered = ordered.filter((y) => inLocal(y.name) || !gMap[y.name]);
+    let listHtml = dnaGlobalBoxHtml(gOn, glOrdered, entries, gMap, selected);
+    if (locOrdered.length) {
+        listHtml += locOrdered.map((y) => dnaItemHtml(y, entries, gMap, selected, false)).join('');
+    } else {
+        listHtml += '<div class="dna-empty">'
+            + (q ? ('本卡没有匹配「' + esc(String(searchTerm || '').trim()) + '」的档案。')
+                 : '本卡还没有自己的档案。点「立即记录」或等自动记录攒几条；也可以点上面全局角色右边的克隆图标，把它复制进来。')
+            + '</div>';
+    }
+    listBox.innerHTML = listHtml;
+    if (detail) { detail.style.display = 'none'; detail.innerHTML = ''; }
+    const sp0 = tab.querySelector('.dna-split');
+    if (sp0) sp0.classList.add('dna-split-solo');
 
     if (!detail) return;
     /* 底部详情页整个删掉：改档案只走列表条目上的小铅笔弹窗（名字 / 字段 / 字段锁 / 历史存档都在那） */
@@ -12951,7 +13087,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13148,6 +13284,15 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.0.7',
+        date: '2026-12-04',
+        changes: [
+            '新增：全局角色独立栏位 —— 设为全局后档案直接挪到列表上方的「全局角色」区，不再和本卡档案混在一起',
+            '新增：「全局角色」栏位可以每张角色卡单独关闭（关闭后这些档案不显示、也不参与发送）',
+            '新增：全局栏位里每条档案可以「复制到本卡」，把全局角色复制一份进当前角色卡自己的档案库'
+        ]
+    },
+    {
         version: '3.0.6',
         date: '2026-12-04',
         changes: [
@@ -13245,7 +13390,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.6';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.7';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

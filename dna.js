@@ -77,6 +77,11 @@ const DEFAULTS = {
     enabled: false,
     followMode: 'chat',        // 档案按什么分库：global=全局共用一份 / card=跟随角色卡（同卡各存档共用） / chat=跟随角色卡存档（每个存档一份）
     globalOffCards: {},        // 哪些角色卡关掉了「全局角色」栏位：{ 角色卡标识: true }
+    /* 「默认预设」：由用户自己指定。新角色卡 / 没单独选过的场景一律用它，
+       不再固定退回内置那份 —— 否则改过预设的人换张卡就被打回原形。 */
+    defaultPresetLib: '',
+    defaultPresetGen: '',
+    defaultPresetRanobe: '',
     updateExisting: true,      // AI自动更新档案库：同名角色按当前剧情更新
     libStream: true,           // 档案库流式输出：开着能实时看到 AI 写的字；关掉就等整段回来（只影响档案库）
     scanDepth: 3,              // 每次扫最近 N 层
@@ -110,7 +115,6 @@ const DEFAULTS = {
     presetEnabled: false,      // 用预设组装提示词
     presetName: '',            // 当前选中的预设名（全局那份；自动生成页签改按角色卡记，见 presetNameByCard）
     presetNameByCard: {},      // 自动生成（lib）的上下文预设按角色卡记：{ cardKey: 预设名 }
-    presetLockByCard: {},      // 上下文预设锁：{ cardKey: true }。锁住的卡固定用自己那份预设
     presetMergeSystem: false,  // 把 system 消息合并到最前面一条（默认关：保持预设原本的穿插顺序）
     presets: {},               // 档案库（自动记录）的上下文预设：{ 预设名: { entries, importedAt, source } }
     presetsGen: {},            // 手动生成自己的上下文预设库（和档案库完全分开）
@@ -272,7 +276,6 @@ function loadSettings() {
     if (typeof out.genPresetSeeded !== 'boolean') out.genPresetSeeded = false;
     if (typeof out.presetName !== 'string') out.presetName = '';
     if (!out.presetNameByCard || typeof out.presetNameByCard !== 'object' || Array.isArray(out.presetNameByCard)) out.presetNameByCard = {};
-    if (!out.presetLockByCard || typeof out.presetLockByCard !== 'object' || Array.isArray(out.presetLockByCard)) out.presetLockByCard = {};
     if (typeof out.seedPreset !== 'string') out.seedPreset = '';
     if (typeof out.seedGenPreset !== 'string') out.seedGenPreset = '';
     if (typeof out.seedPresetVer !== 'string') out.seedPresetVer = '';
@@ -1951,21 +1954,16 @@ function libPresetNameOfCard() {
     const bag = S.presets || {};
     const k = cardKey();
     const has = !!(map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, k));
-    /* 这张卡还没单独选过 → 沿用原来那份全局选择，老用户不会被重置 */
-    let name = has ? String(map[k] == null ? '' : map[k]) : String(S.presetName == null ? '' : S.presetName);
+    /* 这张卡还没单独选过 → 用「默认预设」（用户自己指定）；没设默认才退回老的全局选择 */
+    const fallback = defaultPresetOf('lib') || String(S.presetName == null ? '' : S.presetName);
+    let name = has ? String(map[k] == null ? '' : map[k]) : fallback;
     if (name && !bag[name]) name = '';   /* 那份预设被删了 → 回退到第一个 */
     return name;
 }
 
-function libPresetLocked() {
-    const m = S.presetLockByCard;
-    return !!(m && typeof m === 'object' && m[cardKey()]);
-}
-
-/* 写「当前预设」的统一入口：lib 按卡记（锁住就拒绝），其它 scope 照旧写全局 */
+/* 写「当前预设」的统一入口：lib 按卡记，其它 scope 照旧写全局 */
 function setPresetNameOfScope(scope, name) {
     if (scope === 'lib') {
-        if (libPresetLocked()) return false;
         if (!S.presetNameByCard || typeof S.presetNameByCard !== 'object' || Array.isArray(S.presetNameByCard)) S.presetNameByCard = {};
         /* 显式写空串 = 这张卡没选（回退第一个），别再回退到全局那个旧值 */
         S.presetNameByCard[cardKey()] = (name && (S.presets || {})[name]) ? String(name) : '';
@@ -1975,29 +1973,40 @@ function setPresetNameOfScope(scope, name) {
     return true;
 }
 
-function setLibPresetLock(on) {
-    if (!S.presetLockByCard || typeof S.presetLockByCard !== 'object' || Array.isArray(S.presetLockByCard)) S.presetLockByCard = {};
-    const k = cardKey();
-    if (on) S.presetLockByCard[k] = true; else delete S.presetLockByCard[k];
-    saveSettings(true);
-    renderPresetCard('lib');
-}
-
-function toggleLibPresetLock() {
-    const next = !libPresetLocked();
-    setLibPresetLock(next);
-    const nm = activePresetName('lib') || '（还没导入预设）';
-    log(next ? ('上下文预设已锁定：这张角色卡固定用「' + nm + '」') : '上下文预设已解锁：这张角色卡可以换预设了');
-    toast(next ? ('已锁定：这张角色卡用「' + nm + '」') : '已解锁，可以换预设了');
-    return next;
-}
-
 function activePresetName(scope) {
     const names = presetNames(scope);
     const cur = scope === 'gen' ? S.genPresetName
         : (scope === 'ranobe' ? S.ranobePresetName : libPresetNameOfCard());
     if (cur && presetBag(scope)[cur]) return cur;
+    /* 没选中 / 选的那份被删了 → 落到用户指定的默认预设，最后才是列表里第一个 */
+    const def = defaultPresetOf(scope);
+    if (def) return def;
     return names[0] || '';
+}
+
+/* 用户指定的「默认预设」（三个 scope 各一份）。预设被删了就当没设。 */
+function defaultPresetOf(scope) {
+    const v = scope === 'gen' ? S.defaultPresetGen
+        : (scope === 'ranobe' ? S.defaultPresetRanobe : S.defaultPresetLib);
+    const bag = presetBag(scope);
+    return (v && bag[v]) ? String(v) : '';
+}
+
+function setDefaultPreset(scope, name) {
+    const bag = presetBag(scope);
+    const target = String(name || activePresetName(scope) || '');
+    if (!target || !bag[target]) {
+        toast('先在「当前预设」里选一份（或先导入预设），再设为默认', 'error');
+        return false;
+    }
+    if (scope === 'gen') S.defaultPresetGen = target;
+    else if (scope === 'ranobe') S.defaultPresetRanobe = target;
+    else S.defaultPresetLib = target;
+    saveSettings(true);
+    toast('已把「' + target + '」设为默认预设');
+    log('默认预设已改为「' + target + '」');
+    renderPresetCard(scope);
+    return true;
 }
 
 function presetEntries(name, scope) {
@@ -2225,16 +2234,20 @@ function importPreset(ev, scope) {
             for (const n of names) {
                 bag[n] = { entries: found[n], importedAt: now, source: file.name };
             }
-            const switched = setPresetNameOfScope(scope, names[0]);
+            /* 导入只是把预设加进列表，不强行切换当前使用的那份：
+               想换成新的自己在下拉里选，或者点「把当前预设设为默认」。
+               只有本来一份预设都没有（首次导入）时，才顺手切过去，否则会没得用。 */
+            const had = activePresetName(scope);
+            if (!had) setPresetNameOfScope(scope, names[0]);
             S[presetKey(scope, 'Enabled')] = true;
             saveSettings(true);
             const mirrored = mirrorToChatu8(names, scope);
             renderPresetCard(scope);
             log('已导入上下文预设：' + names.join('、') + '（' + found[names[0]].length + ' 条，已启用）');
             if (mirrored) log('已同步登记到智绘姬「LLM」页签的上下文预设列表');
-            toast(switched
-                ? ('已导入上下文预设：' + names[0] + '（' + found[names[0]].length + ' 条）')
-                : ('已导入上下文预设：' + names[0] + '（这张卡已锁定，预设没切过去）'));
+            toast(had
+                ? ('已导入上下文预设：' + names[0] + '（' + found[names[0]].length + ' 条，当前预设没变）')
+                : ('已导入上下文预设：' + names[0] + '（' + found[names[0]].length + ' 条，已设为当前预设）'));
         } catch (e) {
             log('导入上下文预设失败：' + (e && e.message ? e.message : e), 'error');
             toast('导入失败：' + (e && e.message ? e.message : e), 'error');
@@ -3212,22 +3225,6 @@ function presetScopeLabel(scope) {
     return scope === 'gen' ? '手动生成' : (scope === 'ranobe' ? '同人库' : '档案库');
 }
 
-/* 自动生成那块「当前预设」下拉旁边的锁：第一次渲染时插进去，之后只更新状态。
-   这样静态 PANEL_HTML 和 profileCardHtml() 生成的卡片都自动带上，不用改两处 HTML。 */
-function ensureLibPresetLockBtn(tab, sel) {
-    let btn = tab.querySelector('[data-dna="libPresetLock"]');
-    if (btn) return btn;
-    if (!sel || !sel.parentNode) return null;
-    btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'st-chatu8-btn dna-tpl-lock dna-tpl-lock-icon';
-    btn.setAttribute('data-dna', 'libPresetLock');
-    btn.innerHTML = '<i class="fa-solid fa-lock-open"></i>';
-    try { sel.parentNode.insertBefore(btn, sel.nextSibling); } catch (e) { return null; }
-    btn.addEventListener('click', () => toggleLibPresetLock());
-    return btn;
-}
-
 function renderPresetCard(scope) {
     const tab = document.querySelector('#dna-tab');
     if (!tab) return;
@@ -3237,25 +3234,31 @@ function renderPresetCard(scope) {
     const list = presetEntries(name, scope);
     const on = presetEnabledOf(scope) && names.length > 0;
 
+    /* 默认预设标签：「默认：xxx」/ 未设置时灰掉提示 */
+    const dfl = q('presetDefaultLabel');
+    if (dfl) {
+        const d = defaultPresetOf(scope);
+        dfl.textContent = '默认：' + (d || '（未设置，用列表第一个）');
+        dfl.classList.toggle('dna-badge-warn', !d);
+        dfl.title = d
+            ? ('新角色卡、以及没单独选过预设的场合都会用「' + d + '」')
+            : '还没设默认预设：新角色卡会落到列表第一个（通常是内置那份）';
+    }
+    const setDefBtn = q('presetSetDefault');
+    if (setDefBtn) {
+        const d = defaultPresetOf(scope);
+        setDefBtn.classList.toggle('is-on', !!(d && d === name));
+        setDefBtn.title = d === name
+            ? ('「' + name + '」已经是默认预设了')
+            : ('把「' + (name || '（无）') + '」设为默认预设：以后新角色卡都用这份');
+    }
+
     const sel = q('presetSelect');
     if (sel) {
         sel.innerHTML = names.length
             ? names.map((n) => '<option value="' + esc(n) + '"' + (n === name ? ' selected' : '') + '>' + esc(n) + '</option>').join('')
             : '<option value="">（还没导入预设）</option>';
-        if (scope === 'lib') {
-            const lk = libPresetLocked();
-            sel.disabled = !names.length || lk;
-            const lb = ensureLibPresetLockBtn(tab, sel);
-            if (lb) {
-                lb.classList.toggle('is-locked', lk);
-                lb.innerHTML = '<i class="fa-solid ' + (lk ? 'fa-lock' : 'fa-lock-open') + '"></i>';
-                lb.title = lk
-                    ? ('已锁定：这张角色卡固定用「' + (name || '（无）') + '」，点一下解锁')
-                    : '锁定：这张角色卡固定用这份上下文预设（导入新预设也不会被切走）';
-            }
-        } else {
-            sel.disabled = !names.length;
-        }
+        sel.disabled = !names.length;
     }
     const badge = q('presetLabel');
     if (badge) badge.textContent = on ? '已启用' : (names.length ? '已导入 · 未启用' : '未导入');
@@ -3989,6 +3992,44 @@ function looksLikeProfile(o) {
 
 /* 本次 jsonRepair 是否真的补过引号 / 括号 —— 补过就说明 AI 输出被截断了 */
 let jsonRepairFixed = false;
+
+/* 判定「AI 这次把话说完没有」的硬标准：输出里必须出现结束标签。
+   预设里 payload_tag 默认就是 dna_archives（内置提示词也要求 <dna_archives>…</dna_archives>），
+   另外兼容 task / DNA记录 这几种写法。判断只看有没有闭合标签，不看标签里写了什么。 */
+const DNA_CLOSE_TAGS = ['dna_archives', 'payload_tag', 'task', 'DNA记录'];
+/* 从已导入的上下文预设里读 {@setvar::payload_tag::XXX@} 的值，一起当结束标签认。
+   这样用户把 payload_tag 改成别的名字，也不用改代码。 */
+function dnaPayloadTagNames() {
+    const names = DNA_CLOSE_TAGS.slice();
+    try {
+        for (const scope of ["lib", "gen", "ranobe"]) {
+            let bag;
+            try { bag = presetBag(scope) || {}; } catch (e) { continue; }
+            for (const key in bag) {
+                const p = bag[key];
+                if (!p || !Array.isArray(p.entries)) continue;
+                for (const e of p.entries) {
+                    const c = String((e && e.content) || "");
+                    const m = /\{@setvar::payload_tag::([^@}\s]+)@\}/i.exec(c);
+                    if (m && m[1]) {
+                        const v = String(m[1]).trim();
+                        if (v && names.indexOf(v) < 0) names.push(v);
+                    }
+                }
+            }
+        }
+    } catch (e) { /* 预设还没加载也不影响，用默认那几个 */ }
+    return names;
+}
+
+function hasDnaCloseTag(raw) {
+    const t = String(raw || "").toLowerCase();
+    /* 用纯字符串查找而不是正则：标签名里没有需要转义的字符，省得被转义层坑到 */
+    return dnaPayloadTagNames().some((k) => {
+        const tag = String(k).toLowerCase();
+        return t.indexOf("</" + tag + ">") >= 0 || t.indexOf("</" + tag + " >") >= 0;
+    });
+}
 /* 最近一次 parseProfileList 是否判定为「被截断」 */
 let lastProfileTruncated = false;
 
@@ -4073,20 +4114,26 @@ function parseProfileList(txt) {
     lastProfileTruncated = false;
     jsonRepairFixed = false;
     const t = stripFence(txt);
+    /* 硬标准：结束标签都没有，说明 AI 话没说完 —— 不用尝试解析，直接判截断 */
+    const closedByTag = hasDnaCloseTag(t);
     let list = extractProfileList(t);
     if (!list) return null;
-    /* 只有「靠补引号 / 补括号才解析出来」才算截断。
-       一旦判定截断，本轮整份回复一律不收录（不管前面解析出几条）：
-       截断说明 AI 没写完，内容不完整，宁可这轮不记让人重跑，也不要把半截数据写进档案库。 */
-    if (jsonRepairFixed) {
+    /* 判定截断：只看一件事 —— 输出里有没有结束标签 </dna_archives>
+       （或 </payload_tag> / </task> / </DNA记录>，以及预设里自定义的 payload_tag）。
+       有标签 = AI 把话说完；没标签 = 没说完。
+       括号是否完整不再参与判定（JSON 缺括号仍会尽量补全解析，但那属于"内容瑕疵"，不据此拦截）。
+       一旦判定截断，本轮解析出的几条全部丢弃：宁可这轮不记让人重跑，
+       也不要把半截数据写进档案库（会把它覆盖到的字段清空）。 */
+    if (!closedByTag) {
         lastProfileTruncated = true;
         const n = list.length;
         const names = list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3);
         list = [];
-        const tip = 'AI 返回被截断：本轮整份回复不收录' + (n ? '（解析出 ' + n + ' 条，已全部丢弃）' : '');
+        const why = '没检测到结束标签 </dna_archives>';
+        const tip = 'AI 返回被截断（' + why + '）：本轮整份回复不收录' + (n ? '，已丢弃 ' + n + ' 条' : '');
         try { toast(tip, 'error'); } catch (e) { /* 忽略 */ }
-        log('检测到 AI 输出被截断：本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
-        log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次', 'error');
+        log('判定为截断：' + why + ' → 本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
+        log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次；也确认预设里「防截断」那条没被删', 'error');
     }
     return list;
 }
@@ -8412,6 +8459,13 @@ function presetCardHtml(scope, cfg) {
         '        </div>',
         '      </div>',
         '      <input type="file" accept=".json,application/json" ' + k('presetFile') + ' style="display:none">',
+        '      <div class="st-chatu8-field">',
+        '        <label>默认预设（新角色卡 / 没单独选过时用这份）</label>',
+        '        <div class="dna-actions">',
+        '          <button class="st-chatu8-btn dna-btn-sm" ' + k('presetSetDefault') + '><i class="fa-solid fa-star"></i>把当前预设设为默认</button>',
+        '          <span class="dna-badge" ' + k('presetDefaultLabel') + '>默认：—</span>',
+        '        </div>',
+        '      </div>',
         '      <div class="dna-kv" ' + k('presetInfo') + '></div>',
         '      <div class="dna-entry-head">',
         '        <span class="dna-entry-head-t">预设条目 <span class="dna-count" ' + k('presetEntryCount') + '>0 / 0</span></span>',
@@ -9020,6 +9074,13 @@ const PANEL_HTML = `
         </div>
       </div>
       <input type="file" accept=".json,application/json" data-dna="presetFile" style="display:none">
+      <div class="st-chatu8-field">
+        <label>默认预设（新角色卡 / 没单独选过时用这份）</label>
+        <div class="dna-actions">
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="presetSetDefault"><i class="fa-solid fa-star"></i>把当前预设设为默认</button>
+          <span class="dna-badge" data-dna="presetDefaultLabel">默认：—</span>
+        </div>
+      </div>
       <div class="dna-kv" data-dna="presetInfo"></div>
 
       <div class="dna-entry-head">
@@ -9409,7 +9470,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.9</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.1.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10512,12 +10573,6 @@ function bindPresetSection(tab, scope) {
     });
     const sel = q('presetSelect');
     if (sel) sel.addEventListener('change', (e) => {
-        /* 自动生成这套是按角色卡记的：锁住了就不许从这儿换 */
-        if (scope === 'lib' && libPresetLocked()) {
-            toast('这张角色卡的上下文预设已锁定，先点小锁解锁');
-            renderPresetCard(scope);
-            return;
-        }
         if (!setPresetNameOfScope(scope, e.target.value || '')) { renderPresetCard(scope); return; }
         saveSettings(true);
         renderPresetCard(scope);
@@ -10542,6 +10597,8 @@ function bindPresetSection(tab, scope) {
     if (allOn) allOn.addEventListener('click', () => setAllPresetEntries(true, scope));
     const allOff = q('presetAllOff');
     if (allOff) allOff.addEventListener('click', () => setAllPresetEntries(false, scope));
+    const setDef = q('presetSetDefault');
+    if (setDef) setDef.addEventListener('click', () => setDefaultPreset(scope, activePresetName(scope)));
 
     const box = q('presetEntries');
     if (!box) return;
@@ -10889,7 +10946,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.9';
+const DNA_VERSION = '3.1.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13163,7 +13220,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.1.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13360,6 +13417,17 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.1.0',
+        date: '2026-12-04',
+        changes: [
+            '改进：截断判定改成硬标准 —— 输出里必须出现结束标签 </dna_archives> 才录入，否则整份回复不收录',
+            '新增：自动读取上下文预设里的 {@setvar::payload_tag::XXX@}，改成别的标签名也能认',
+            '变更：截断判定只以结束标签为准（括号是否完整不再参与判定）',
+            '新增：上下文预设可以「把当前预设设为默认」—— 新角色卡 / 没单独选过的卡都用它，不再固定回落到内置预设',
+            '变更：移除「预设锁」，导入预设也不再自动切走当前预设（优先级：本卡选择 > 默认预设 > 列表第一个）'
+        ]
+    },
+    {
         version: '3.0.9',
         date: '2026-12-04',
         changes: [
@@ -13484,7 +13552,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.9';
+window.__ST_CHATU8_DNA_VERSION__ = '3.1.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

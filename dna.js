@@ -3987,6 +3987,11 @@ function looksLikeProfile(o) {
         '核心dna', 'coredna', '外貌特征', 'appearance', '性别年龄', 'genderage'].indexOf(k) >= 0);
 }
 
+/* 本次 jsonRepair 是否真的补过引号 / 括号 —— 补过就说明 AI 输出被截断了 */
+let jsonRepairFixed = false;
+/* 最近一次 parseProfileList 是否判定为「被截断」 */
+let lastProfileTruncated = false;
+
 function jsonRepair(s) {
     let t = String(s)
         .replace(/[\u201c\u201d]/g, '"')
@@ -4009,11 +4014,11 @@ function jsonRepair(s) {
         else if (c === '{') depthObj++;
         else if (c === '}') depthObj--;
     }
-    if (inStr) t += '"';
+    if (inStr) { t += '"'; jsonRepairFixed = true; }
     /* 截断处往往停在半个键值上，先补个 0 长度的收尾避免语法错 */
     t = t.replace(/,\s*$/, '');
-    while (depthObj-- > 0) t += '}';
-    while (depthArr-- > 0) t += ']';
+    while (depthObj-- > 0) { t += '}'; jsonRepairFixed = true; }
+    while (depthArr-- > 0) { t += ']'; jsonRepairFixed = true; }
     return t;
 }
 
@@ -4038,9 +4043,8 @@ function parseObjects(t) {
     return out.length ? out : null;
 }
 
-function parseProfileList(txt) {
-    const t = stripFence(txt);
-    /* 整体先试：数组和对象都算成功（AI 直接给 [{...}] 是最常见的形式） */
+/* 纯提取：整体 → 抠数组段 → 逐个花括号，全都同时尝试「原样」和「修复后」 */
+function extractProfileList(t) {
     const whole = jsonTryAny(t) || jsonTryAny(jsonRepair(t));
     if (whole) {
         if (Array.isArray(whole)) {
@@ -4055,7 +4059,6 @@ function parseProfileList(txt) {
             if (looksLikeProfile(whole)) return [whole];
         }
     }
-    /* 从文本里抠出最外层的数组段再试一次 */
     const i = t.indexOf('['), j = t.lastIndexOf(']');
     if (i >= 0 && j > i) {
         const seg = t.slice(i, j + 1);
@@ -4063,8 +4066,29 @@ function parseProfileList(txt) {
         const arr = Array.isArray(got) ? asProfileArray(got) : null;
         if (arr) return arr;
     }
-    /* 兜底：逐个花括号对象 */
     return parseObjects(t);
+}
+
+function parseProfileList(txt) {
+    lastProfileTruncated = false;
+    jsonRepairFixed = false;
+    const t = stripFence(txt);
+    let list = extractProfileList(t);
+    if (!list) return null;
+    /* 只有「靠补引号 / 补括号才解析出来」才算截断。
+       一旦判定截断，本轮整份回复一律不收录（不管前面解析出几条）：
+       截断说明 AI 没写完，内容不完整，宁可这轮不记让人重跑，也不要把半截数据写进档案库。 */
+    if (jsonRepairFixed) {
+        lastProfileTruncated = true;
+        const n = list.length;
+        const names = list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3);
+        list = [];
+        const tip = 'AI 返回被截断：本轮整份回复不收录' + (n ? '（解析出 ' + n + ' 条，已全部丢弃）' : '');
+        try { toast(tip, 'error'); } catch (e) { /* 忽略 */ }
+        log('检测到 AI 输出被截断：本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
+        log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次', 'error');
+    }
+    return list;
 }
 
 function normalizeProfile(raw, name) {
@@ -9385,7 +9409,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.8</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.9</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10865,7 +10889,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.8';
+const DNA_VERSION = '3.0.9';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13139,7 +13163,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13336,6 +13360,15 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.0.9',
+        date: '2026-12-04',
+        changes: [
+            '新增：AI 输出被截断时弹出「本轮整份回复不收录」的警告，一条都不写进档案库',
+            '优化：截断判定只在「补引号 / 补括号才能解析」时触发，正常返回不会误报',
+            '优化：日志会列出本轮被丢弃的档案涉及哪些角色，并提示调低「AI 回复上限」后重跑'
+        ]
+    },
+    {
         version: '3.0.8',
         date: '2026-12-04',
         changes: [
@@ -13451,7 +13484,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.8';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.9';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

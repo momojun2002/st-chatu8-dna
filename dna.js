@@ -3967,11 +3967,54 @@ function jsonTry(s) {
     } catch (e) { return null; }
 }
 
+/* 和 jsonTry 一样，但数组也算成功。
+   原来所有解析入口都走 jsonTry，而它对数组一律返回 null ——
+   所以 AI 直接返回 [{...},{...}] 这种最标准的形式时，前几条解析路全部失效，
+   只剩 parseObjects 逐个花括号硬抠，稍有个语法瑕疵就整轮「无法解析」。 */
+function jsonTryAny(s) {
+    try {
+        const o = JSON.parse(s);
+        return (o && typeof o === 'object') ? o : null;
+    } catch (e) { return null; }
+}
+
+/* 一个对象看起来是不是一条档案（用来把"单个角色对象"也认下来） */
+function looksLikeProfile(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+    const norm = (k) => String(k).replace(/[\s_\-\/·、]/g, '').toLowerCase();
+    const keys = Object.keys(o).map(norm);
+    return keys.some((k) => ['姓名', 'name', '名字', '角色名', '角色', '别称', 'alias', 'aliases',
+        '核心dna', 'coredna', '外貌特征', 'appearance', '性别年龄', 'genderage'].indexOf(k) >= 0);
+}
+
 function jsonRepair(s) {
-    return String(s)
+    let t = String(s)
         .replace(/[\u201c\u201d]/g, '"')
         .replace(/[\u2018\u2019]/g, "'")
         .replace(/,\s*([}\]])/g, '$1');
+    /* AI 输出被 max_tokens 截断时，最常见的毛病就是结尾少了 ] 或 }。
+       这里扫一遍括号层级，把缺的补齐（字符串内部的括号不计）。 */
+    let depthArr = 0, depthObj = 0, inStr = false, esc = false;
+    for (let i = 0; i < t.length; i++) {
+        const c = t[i];
+        if (inStr) {
+            if (esc) { esc = false; continue; }
+            if (c === '\\') { esc = true; continue; }
+            if (c === '"') inStr = false;
+            continue;
+        }
+        if (c === '"') { inStr = true; continue; }
+        if (c === '[') depthArr++;
+        else if (c === ']') depthArr--;
+        else if (c === '{') depthObj++;
+        else if (c === '}') depthObj--;
+    }
+    if (inStr) t += '"';
+    /* 截断处往往停在半个键值上，先补个 0 长度的收尾避免语法错 */
+    t = t.replace(/,\s*$/, '');
+    while (depthObj-- > 0) t += '}';
+    while (depthArr-- > 0) t += ']';
+    return t;
 }
 
 function asProfileArray(x) {
@@ -3997,21 +4040,30 @@ function parseObjects(t) {
 
 function parseProfileList(txt) {
     const t = stripFence(txt);
-    let arr = asProfileArray(jsonTry(t));
-    if (arr) return arr;
-    const whole = jsonTry(t) || jsonTry(jsonRepair(t));
-    if (whole && !Array.isArray(whole)) {
-        for (const k in whole) {
-            arr = asProfileArray(whole[k]);
+    /* 整体先试：数组和对象都算成功（AI 直接给 [{...}] 是最常见的形式） */
+    const whole = jsonTryAny(t) || jsonTryAny(jsonRepair(t));
+    if (whole) {
+        if (Array.isArray(whole)) {
+            const arr = asProfileArray(whole);
             if (arr) return arr;
+        } else {
+            for (const k in whole) {
+                const arr = asProfileArray(whole[k]);
+                if (arr) return arr;
+            }
+            /* 只有一个角色对象、也没有外层键：直接当一条档案 */
+            if (looksLikeProfile(whole)) return [whole];
         }
     }
+    /* 从文本里抠出最外层的数组段再试一次 */
     const i = t.indexOf('['), j = t.lastIndexOf(']');
     if (i >= 0 && j > i) {
         const seg = t.slice(i, j + 1);
-        arr = asProfileArray(jsonTry(seg)) || asProfileArray(jsonTry(jsonRepair(seg)));
+        const got = jsonTryAny(seg) || jsonTryAny(jsonRepair(seg));
+        const arr = Array.isArray(got) ? asProfileArray(got) : null;
         if (arr) return arr;
     }
+    /* 兜底：逐个花括号对象 */
     return parseObjects(t);
 }
 
@@ -9333,7 +9385,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.0.7</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.0.8</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10813,7 +10865,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.0.7';
+const DNA_VERSION = '3.0.8';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13087,7 +13139,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.0.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.0.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13284,6 +13336,15 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.0.8',
+        date: '2026-12-04',
+        changes: [
+            '修复：AI 正常返回却报「无法解析」—— 解析入口原来不接受 JSON 数组，AI 直接给 [{...}] 时整轮失败',
+            '修复：输出被 max_tokens 截断时（少了结尾的 ] 或 }）现在会自动补齐再解析',
+            '优化：单个角色对象、带说明文字、中文引号这几种形式都能认出来了'
+        ]
+    },
+    {
         version: '3.0.7',
         date: '2026-12-04',
         changes: [
@@ -13390,7 +13451,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.0.7';
+window.__ST_CHATU8_DNA_VERSION__ = '3.0.8';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

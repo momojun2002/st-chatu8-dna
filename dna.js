@@ -104,6 +104,11 @@ const DEFAULTS = {
        没记录的字段 = 照常发送，所以默认是空表（全发）。
        只影响「发送数据」这一条路，自动记录那边照旧读全部字段。 */
     sendFields: {},
+    /* 「发送数据」页签：挑世界书条目，勾上的条目正文会作为【世界书数据】拼进
+       自动生成（档案库记录）的提示词，位置在【剧情正文】后面。 */
+    sendSource: 'st',          // st = 酒馆世界书（书 + 条目）；chatu8 = 智绘姬世界书
+    sendBook: '',              // sendSource=st 时选的世界书名
+    sendEntries: [],           // 勾选的条目：st 存 '书::uid'，chatu8 存条目名
     /* 别称禁词：这些词不会被录成别称（说的是关系 / 职业，谁都能用，
        正文里出现会同时点亮好几个人）。null = 用内置那套默认词表；
        在「档案库 → 别称禁词」里改过之后就整份存进这里，改完立刻生效。 */
@@ -308,10 +313,13 @@ function loadSettings() {
     if (typeof out.genTxtName !== 'string') out.genTxtName = '';
     out.genTxtChunk = clampInt(out.genTxtChunk, 0, 200000, 3000);
     out.genTxtPart = clampInt(out.genTxtPart, 0, 9999, 0);
-    for (const k of ['genEntries', 'genChars', 'genExtraChars']) {
+    for (const k of ['genEntries', 'genChars', 'genExtraChars', 'sendEntries']) {
         if (!Array.isArray(out[k])) out[k] = [];
         else out[k] = out[k].filter((x) => typeof x === 'string' && x.trim());
     }
+    /* 「发送数据」页签的选择（数据源 / 世界书 / 勾选的条目） */
+    if (out.sendSource !== 'chatu8') out.sendSource = 'st';
+    if (typeof out.sendBook !== 'string') out.sendBook = '';
     /* 同人资料库 / 按世界书生成：两套结构一样的用户层（内置本体是插件里的静态文件） */
     const normLib = (v, withVer) => {
         const o = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
@@ -1635,6 +1643,14 @@ function batchPrompt(text, pack) {
     lines.push('');
     lines.push('【剧情正文】');
     lines.push(text);
+    /* 「发送数据」页签勾选的世界书条目：接在剧情正文后面，段名叫【世界书数据】。
+       放在最后而不是前面，是因为长正文在前更符合"先看剧情再看补充资料"的读法。 */
+    const wb = String((pack && pack.wb) || '').trim();
+    if (wb) {
+        lines.push('');
+        lines.push('【世界书数据】');
+        lines.push(wb);
+    }
     return lines.join('\n');
 }
 
@@ -1662,6 +1678,7 @@ const PRESET_ROLES = ['system', 'user', 'assistant'];
 /* 占位符：中文名是主写法，英文别名也认 */
 const PRESET_TOKENS = [
     { keys: ['{{正文}}', '{{剧情正文}}', '{{DNA_TEXT}}'], label: '剧情正文' },
+    { keys: ['{{世界书数据}}', '{{DNA_WORLDBOOK}}'], label: '世界书数据（发送数据页签勾选的条目）' },
     { keys: ['{{角色卡设定}}', '{{DNA_ORIGINS}}'], label: '角色卡设定' },
     { keys: ['{{旧档案}}', '{{DNA_OLDS}}'], label: '上次记录的档案' },
     { keys: ['{{收录规则}}', '{{DNA_RULES}}'], label: '收录规则' },
@@ -2041,6 +2058,8 @@ function presetBlocks(text, pack) {
         '{{角色卡设定}}': originText,
         /* 世界书检索功能已移除，占位符保留但填空，避免旧预设里残留原样文字 */
         '{{世界书设定}}': '',
+        /* 「发送数据」页签勾选来的世界书条目正文；没勾就填空串 */
+        '{{世界书数据}}': String((pack && pack.wb) || '').trim(),
         '{{旧档案}}': oldText,
         '{{收录规则}}': COLLECT_RULES,
         '{{字段规范}}': tplRules(),
@@ -2130,6 +2149,14 @@ function assemblePresetMessages(text, pack, scope) {
     if (!used.has('{{正文}}')) {
         tail.push('【剧情正文】');
         tail.push(text);
+    }
+    /* 「发送数据」勾选的世界书条目：紧跟在剧情正文后面，段名【世界书数据】。
+       预设里自己写了 {{世界书数据}} 就按它写的位置走，这里只做兜底，
+       否则预设作者没写占位符时勾选的内容会被静默丢掉。 */
+    const wbText = String((pack && pack.wb) || '').trim();
+    if (wbText && !used.has('{{世界书数据}}')) {
+        tail.push('【世界书数据】');
+        tail.push(wbText);
     }
     /* 自建模板多出来的字段：预设里没引用 {{字段规范}} 就补一段字段清单，
        否则内置预设那句「固定十二个字段、禁止增加」会把新字段压掉，
@@ -7261,13 +7288,24 @@ async function runScan(opts) {
             log('「AI自动更新档案库」是关的，这次不带旧档案');
         }
 
+        /* 「发送数据」页签勾选的世界书条目：作为【世界书数据】接在【剧情正文】后面。
+           自动记录可能在用户没打开过这一页时触发（缓存是空的），所以先按需读一次，
+           否则勾选的内容会被静默丢掉。 */
+        let wb = '';
+        if ((S.sendEntries || []).length) {
+            await ensureSendEntries();
+            wb = sendWorldDataText();
+        }
+        if (wb) log('带上「发送数据」勾选的世界书条目 ' + (S.sendEntries || []).length + ' 条 / ' + wb.length + ' 字');
+        else if ((S.sendEntries || []).length) log('「发送数据」勾了条目，但这次没读到内容（世界书可能被删了或改了名）', 'error');
+
         const usePreset = S.presetEnabled && presetEntries().length > 0;
         log('提示词：' + (usePreset ? '上下文预设「' + activePresetName() + '」' : '插件内置 batchPrompt'));
         log('提交 AI（本轮只调用一次）……');
         const api = resolveApi();
         log('使用 ' + api.source + ' · ' + api.model);
         logBreakthrough();
-        const prompt = buildRecordPrompt(bag.text, { origins, olds });
+        const prompt = buildRecordPrompt(bag.text, { origins, olds, wb });
         log('提示词共 ' + promptChars(prompt) + ' 字 / 约 ' + estimateTokens(promptTextOf(prompt)) + ' token / '
             + normalizeMessages(prompt).length + ' 条');
         /* 重试由「自动重试次数」统一管：第 1 次用精简正文，第 2 次换成内置提示词 */
@@ -7276,9 +7314,9 @@ async function runScan(opts) {
         try {
             raw = await callSafe(
                 prompt,
-                buildRecordPrompt(clipText(bag.text, 400), { origins, olds }),
+                buildRecordPrompt(clipText(bag.text, 400), { origins, olds, wb }),
                 undefined,
-                usePreset ? batchPrompt(bag.text, { origins, olds }) : undefined,
+                usePreset ? batchPrompt(bag.text, { origins, olds, wb }) : undefined,
                 S.replyMaxTokens,
                 libDeltaCb()
             );
@@ -8953,6 +8991,7 @@ const PANEL_HTML = `
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="auto"><i class="fa-solid fa-robot"></i> 自动生成</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="gen"><i class="fa-solid fa-wand-magic-sparkles"></i> 手动生成</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="ranobe"><i class="fa-solid fa-users-viewfinder"></i> 同人资料库</a>
+    <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="send"><i class="fa-solid fa-share-nodes"></i> 发送数据</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="photo"><i class="fa-solid fa-camera-retro"></i> 角色照片</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="tools"><i class="fa-solid fa-paper-plane"></i> 发送 &amp; 日志</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="settings"><i class="fa-solid fa-sliders"></i> 设置</a>
@@ -9426,6 +9465,45 @@ const PANEL_HTML = `
     </div>
   </div>
 
+  <!-- ============ 发送数据：挑世界书条目 → 【世界书数据】 ============ -->
+  <div class="dna-panel" data-dna-panel="send">
+    <div class="st-chatu8-settings-section">
+      <h3><i class="fa-solid fa-share-nodes"></i> 发送数据</h3>
+      <div class="dna-hint">从世界书里挑条目。勾上的条目正文会作为<b>【世界书数据】</b>接在自动生成的「剧情正文」后面，一起发给 LLM。这里只读世界书，不会改动里面任何内容；勾选和「手动生成 → 按世界书条目生成」是分开存的，互不影响。</div>
+
+      <div class="st-chatu8-field">
+        <label>世界书来源</label>
+        <select class="st-chatu8-select" data-dna="sendSource">
+          <option value="st">酒馆世界书（书 + 条目）</option>
+          <option value="chatu8">智绘姬世界书（条目列表）</option>
+        </select>
+      </div>
+      <div class="dna-inline-row" data-dna="sendBookRow">
+        <select class="st-chatu8-select" data-dna="sendBook"></select>
+        <button class="st-chatu8-btn" data-dna="sendReload"><i class="fa-solid fa-rotate"></i>重新读取</button>
+      </div>
+
+      <div class="dna-entry-head">
+        <span class="dna-entry-head-t">世界书条目 <span class="dna-count" data-dna="sendEntryCount">0 / 0</span></span>
+        <span class="dna-entry-tools">
+          <input type="text" class="st-chatu8-text-input dna-search" data-dna="sendEntrySearch" placeholder="搜条目…">
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryAll">全选</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryNone">全不选</button>
+        </span>
+      </div>
+      <div class="dna-entries" data-dna="sendEntryList"></div>
+
+      <div class="st-chatu8-field-col">
+        <label>世界书数据 <span class="dna-count" data-dna="sendDataCount">0 字</span></label>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="sendDataPreview" rows="8" readonly></textarea>
+      </div>
+
+      <div class="dna-actions">
+        <button class="st-chatu8-btn" data-dna="sendClear"><i class="fa-solid fa-eraser"></i>清空勾选</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ 发送 & 日志 ============ -->
   <div class="dna-panel" data-dna-panel="tools">
     <div class="st-chatu8-settings-section">
@@ -9536,7 +9614,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.1.3</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.2.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10492,6 +10570,132 @@ async function loadGenSource() {
     renderGenInfo();
 }
 
+/* ============================ 发送数据：挑世界书条目 → 【世界书数据】 ============================ */
+/* 这一页的勾选和「手动生成 → 按世界书条目生成」完全独立，有自己的缓存和状态
+   （S.sendSource / S.sendBook / S.sendEntries），两边互不影响。 */
+let sendEntriesCache = [];
+
+/* 按需把条目读进缓存：自动记录可能在用户没打开过「发送数据」页时触发，
+   这时缓存还是空的，直接取内容会一条都拿不到。只读，不改 S 里任何选择。 */
+async function ensureSendEntries() {
+    if (sendEntriesCache.length) return;
+    try {
+        if (S.sendSource === 'chatu8') { sendEntriesCache = chatu8WorldEntries(); return; }
+        let book = S.sendBook || '';
+        if (!book) {
+            const names = await stWorldNames();
+            book = names[0] || '';
+        }
+        sendEntriesCache = book ? await stWorldEntries(book) : [];
+    } catch (e) {
+        sendEntriesCache = [];
+    }
+}
+
+/* 勾选的条目正文，拼成一段交给模型看的资料。没勾就返回空串（提示词里不会出现这一段）。 */
+function sendWorldDataText() {
+    const picked = new Set(S.sendEntries || []);
+    if (!picked.size) return '';
+    const list = sendEntriesCache.filter((e) => picked.has(e.key));
+    if (!list.length) return '';
+    return list.map((e) => '—— ' + e.title + ' ——\n' + String(e.content || '').trim()).join('\n\n');
+}
+
+function toggleSendEntry(key, on) {
+    const set = new Set(S.sendEntries || []);
+    if (on) set.add(key); else set.delete(key);
+    S.sendEntries = [...set];
+    saveSettings(true);
+    renderSendInfo();
+}
+
+/* 一次勾上 / 勾掉当前搜出来的全部条目 */
+function setAllSendEntries(on) {
+    const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
+    const q = String((sEl && sEl.value) || '').trim().toLowerCase();
+    const list = sendEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0);
+    const set = new Set(S.sendEntries || []);
+    list.forEach((e) => { if (on) set.add(e.key); else set.delete(e.key); });
+    S.sendEntries = [...set];
+    saveSettings(true);
+    renderSendEntries();
+}
+
+/* 计数 / 预览框：勾了什么、一共多少字，都直接显示出来，
+   免得勾了一堆发现太长把上下文撑爆。 */
+function renderSendInfo() {
+    const picked = new Set(S.sendEntries || []);
+    const cnt = document.querySelector('#dna-tab [data-dna="sendEntryCount"]');
+    if (cnt) cnt.textContent = picked.size + ' / ' + sendEntriesCache.length;
+    const pv = document.querySelector('#dna-tab [data-dna="sendDataPreview"]');
+    if (pv) {
+        const txt = sendWorldDataText();
+        pv.value = txt || '（还没勾选条目。勾上的条目正文会作为【世界书数据】接在自动生成的【剧情正文】后面发出去。）';
+        const pvCnt = document.querySelector('#dna-tab [data-dna="sendDataCount"]');
+        if (pvCnt) pvCnt.textContent = txt ? (txt.length + ' 字') : '0 字';
+    }
+}
+
+function renderSendEntries() {
+    const box = document.querySelector('#dna-tab [data-dna="sendEntryList"]');
+    if (!box) return;
+    const picked = new Set(S.sendEntries || []);
+    const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
+    const q = String((sEl && sEl.value) || '').trim().toLowerCase();
+    const list = onFirst(sendEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0),
+        (e) => picked.has(e.key));
+    if (!list.length) {
+        box.innerHTML = '<div class="dna-entries-empty">' +
+            (sendEntriesCache.length ? '没有匹配的条目' : '这里没有可选的条目') + '</div>';
+        renderSendInfo();
+        return;
+    }
+    box.innerHTML = list.map((e, ord) => dnaEntryRowHtml({
+        on: picked.has(e.key),
+        boxAttr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
+        badge: '世界书',
+        badgeColor: '#a855f7',
+        toggleTitle: '勾上这条，正文会作为【世界书数据】发给自动生成的 LLM',
+        title: e.keywords || e.title,
+        nameHtml: esc(e.title),
+        meta: e.content.length + ' 字',
+        pvTitle: e.keywords || '',
+        previewHtml: esc(e.keywords || '（这条词条没有关键词）')
+    })).join('');
+    renderSendInfo();
+}
+
+/* 读数据源：酒馆世界书（书 → 条目）或智绘姬世界书（条目列表）。只读，不改任何世界书。 */
+async function loadSendSource() {
+    const isSt = S.sendSource !== 'chatu8';
+    const row = document.querySelector('#dna-tab [data-dna="sendBookRow"]');
+    if (row) row.style.display = isSt ? '' : 'none';
+    const box = document.querySelector('#dna-tab [data-dna="sendEntryList"]');
+    if (box) box.innerHTML = '<div class="dna-entries-empty">读取中…</div>';
+    try {
+        if (S.sendSource === 'chatu8') {
+            sendEntriesCache = chatu8WorldEntries();
+        } else {
+            const names = await stWorldNames();
+            const sel = document.querySelector('#dna-tab [data-dna="sendBook"]');
+            if (sel) {
+                sel.innerHTML = names.length
+                    ? names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('')
+                    : '<option value="">（酒馆里还没有世界书）</option>';
+                if (S.sendBook && names.indexOf(S.sendBook) >= 0) sel.value = S.sendBook;
+                else { S.sendBook = names[0] || ''; if (S.sendBook) sel.value = S.sendBook; }
+            }
+            sendEntriesCache = S.sendBook ? await stWorldEntries(S.sendBook) : [];
+        }
+    } catch (e) {
+        sendEntriesCache = [];
+        if (box) box.innerHTML = '<div class="dna-entries-empty">读取失败：' + esc(e && e.message ? e.message : e) + '</div>';
+        renderSendInfo();
+        return;
+    }
+    renderSendEntries();
+}
+
 function injectIntoChatu8() {
     const modal = document.querySelector('#ch-settings-modal');
     if (!modal) return false;
@@ -11019,7 +11223,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.1.3';
+const DNA_VERSION = '3.2.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -11282,6 +11486,10 @@ function bindPanel() {
         if (name === 'photo') {
             try { renderPhotoChars(true); } catch (e) { /* 档案库还没准备好就先空着 */ }
         }
+        /* 发送数据：切过去再读一遍世界书（用户可能刚在酒馆里加了新书 / 新条目） */
+        if (name === 'send') {
+            try { loadSendSource(); } catch (e) { /* 读失败已经在 loadSendSource 里提示 */ }
+        }
         /* 切过去的时候再确认一遍折叠结构。幂等的：已经改造过的直接跳过，
            所以就算哪个 section 被外部重建了，切一次页签也能自愈。 */
         applyFolds();
@@ -11355,6 +11563,10 @@ function bindPanel() {
         if (gtc) gtc.value = String(S.genTxtChunk);
         genTxtRefreshSeg();
         tab.querySelector('[data-dna="sendEnabled"]').checked = !!S.sendEnabled;
+        /* 发送数据页签：回填数据源，并把「世界书数据」预览先算一次 */
+        const ssSel = tab.querySelector('[data-dna="sendSource"]');
+        if (ssSel) ssSel.value = S.sendSource === 'chatu8' ? 'chatu8' : 'st';
+        renderSendInfo();
         const pe = tab.querySelector('[data-dna="presetEnabled"]');
         if (pe) pe.checked = !!S.presetEnabled;
         const pm = tab.querySelector('[data-dna="presetMergeSystem"]');
@@ -11696,6 +11908,43 @@ function bindPanel() {
         if (nmEl) nmEl.style.opacity = cb.checked ? '1' : '.45';
         if (pvEl) pvEl.style.opacity = cb.checked ? '.85' : '.4';
         toggleGenEntry(row.dataset.genentry, !!cb.checked);
+        onTopRows(row.parentNode);
+    });
+
+    /* ---------- 发送数据：世界书条目 → 【世界书数据】 ---------- */
+    tab.querySelector('[data-dna="sendSource"]').addEventListener('change', (e) => {
+        S.sendSource = e.target.value === 'chatu8' ? 'chatu8' : 'st';
+        S.sendEntries = [];      /* 两种来源的条目 key 不通用，换来源就清空勾选 */
+        saveSettings(true);
+        loadSendSource();
+    });
+    tab.querySelector('[data-dna="sendBook"]').addEventListener('change', (e) => {
+        S.sendBook = e.target.value || '';
+        S.sendEntries = [];
+        saveSettings(true);
+        loadSendSource();
+    });
+    tab.querySelector('[data-dna="sendReload"]').addEventListener('click', () => loadSendSource());
+    tab.querySelector('[data-dna="sendEntrySearch"]').addEventListener('input', () => renderSendEntries());
+    tab.querySelector('[data-dna="sendEntryAll"]').addEventListener('click', () => setAllSendEntries(true));
+    tab.querySelector('[data-dna="sendEntryNone"]').addEventListener('click', () => setAllSendEntries(false));
+    tab.querySelector('[data-dna="sendClear"]').addEventListener('click', () => {
+        S.sendEntries = [];
+        saveSettings(true);
+        renderSendEntries();
+        toast('已清空世界书勾选');
+    });
+    tab.querySelector('[data-dna="sendEntryList"]').addEventListener('change', (e) => {
+        const cb = e.target;
+        if (!cb || cb.type !== 'checkbox') return;
+        const row = cb.closest('[data-sendentry]');
+        if (!row) return;
+        row.classList.toggle('is-on', !!cb.checked);
+        const nmEl = row.querySelector('.dna-entry-name');
+        const pvEl = row.querySelector('.st-chatu8-entry-preview');
+        if (nmEl) nmEl.style.opacity = cb.checked ? '1' : '.45';
+        if (pvEl) pvEl.style.opacity = cb.checked ? '.85' : '.4';
+        toggleSendEntry(row.dataset.sendentry, !!cb.checked);
         onTopRows(row.parentNode);
     });
     tab.querySelector('[data-dna="genCharSearch"]').addEventListener('input', () => renderGenChars());
@@ -13293,7 +13542,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.1.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.2.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13490,6 +13739,16 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.2.0',
+        date: '2026-12-05',
+        changes: [
+            '新增：子页签「发送数据」—— 从酒馆世界书（书 + 条目）或智绘姬世界书里挑条目；勾选结果在下方「世界书数据」框里实时显示合并后的正文和字数',
+            '新增：勾选的世界书条目正文会作为【世界书数据】接在【剧情正文】后面，一起发给自动生成（档案库记录）的 LLM',
+            '新增：上下文预设可用 {{世界书数据}}（或 {{DNA_WORLDBOOK}}）指定它的位置；预设里没写这个占位符时自动补在剧情正文后面，不会被静默丢掉',
+            '说明：只读世界书，不改里面任何内容；这一页的勾选和「手动生成 → 按世界书条目生成」分开存，互不影响'
+        ]
+    },
+    {
         version: '3.1.3',
         date: '2026-12-05',
         changes: [
@@ -13652,7 +13911,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.1.3';
+window.__ST_CHATU8_DNA_VERSION__ = '3.2.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

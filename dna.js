@@ -3025,7 +3025,11 @@ function fillIpSelect(sel, all, curIp, q, hitW, scope, tag) {
     /* 下拉下面的分类翻页条 */
     if (pager) pager.innerHTML = (pages > 1) ? ipPagerHtml(page, pages, shown.length) : '';
     sel.value = eff;
-    return eff;
+    /* 赋一个不存在的值会把 selectedIndex 打成 -1 —— 格子里就彻底空白了，
+       而且下次读 sel.value 还是空串、又会去赋那个不存在的值，一直空下去。
+       这里兜底：选不上就退回第一项。 */
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+    return String(sel.value || '');
 }
 
 function libState(scope) {
@@ -7948,8 +7952,9 @@ function renderLibCrumb(tag) {
             parts.push('<button type="button" class="dna-crumb-back" data-crumb="works">'
                 + '<i class="fa-solid fa-chevron-left"></i>返回' + (from === 'work' ? '作品' : '服装') + '列表</button>');
         }
+        const loaded = (LIB_CACHE[scope] || []).length;
         parts.push('<span class="dna-crumb-cur">' + esc(ipLabel(st.ip, scope))
-            + '<span class="dna-crumb-n">这个作品下的角色</span></span>');
+            + '<span class="dna-crumb-n">' + (loaded ? '这个作品下的角色' : '角色库还没载入') + '</span></span>');
     } else {
         parts.push('<span class="dna-crumb-cur">全部作品'
             + '<span class="dna-crumb-n">按分类看角色</span></span>');
@@ -8036,9 +8041,16 @@ async function renderLibAlt(tag, view) {
         ipSel.disabled = false;
         /* 换视图后旧筛选可能在新视图里不存在，自动落回「全部分类」 */
         if (st.ipAlt && !cats.some((c) => c.name === st.ipAlt)) st.ipAlt = '';
-        ipSel.innerHTML = '<option value="">全部分类（' + src.length + '）</option>'
-            + cats.map((c) => '<option value="' + esc(c.name) + '">' + esc(c.name) + '（' + c.n + '）</option>').join('');
-        if (ipSel.value !== String(st.ipAlt || '')) ipSel.value = String(st.ipAlt || '');
+        ipSel.innerHTML = cats.length
+            ? ('<option value="">全部分类（' + src.length + '）</option>'
+                + cats.map((c) => '<option value="' + esc(c.name) + '">'
+                    + esc(c.name) + '（' + c.n + '）</option>').join(''))
+            : '<option value="">（资料库里没有分类）</option>';
+        /* 用 selectedIndex 定位，不用字符串匹配：赋一个不存在的 value 会把
+           selectedIndex 打成 -1，格子里就一片空白（而且会一直空下去） */
+        const idx = st.ipAlt ? cats.findIndex((c) => c.name === st.ipAlt) : -1;
+        ipSel.selectedIndex = (idx >= 0) ? (idx + 1) : 0;
+        if (idx < 0 && st.ipAlt) st.ipAlt = '';
     }
     let hit = !q ? src : src.filter((x) => {
         const hay = (view === 'work')
@@ -8111,6 +8123,9 @@ async function renderLib(tag) {
     const seq = (LIB_RENDER_SEQ[scope] = (LIB_RENDER_SEQ[scope] || 0) + 1);
     fillBuiltinSrcSelect(tag).catch(() => { /* 忽略 */ });
     const st = libState(scope);
+    /* 先按当前状态把路径导航刷一遍：后面几个早退分支（角色库没载入、这个作品没条目）
+       也要留得住「返回作品列表」，不然点进空页面就退不回去了 */
+    renderLibCrumb(tag);
     /* 作品 / 服装这两个栏位只看远程资料库的目录，不需要等 20 万条角色载完 */
     if (scope === 'ranobe' && libViewOf(scope) !== 'cat') {
         await renderLibAlt(tag, libViewOf(scope));
@@ -10247,7 +10262,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.3</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.4</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12035,7 +12050,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.3';
+const DNA_VERSION = '3.3.4';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14452,7 +14467,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14648,6 +14663,15 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.4',
+        date: '2026-12-06',
+        changes: [
+            '修复：作品 / 服装视图里选完分类，分类那个格子里是空白（选什么都没有）。原因是给下拉赋了一个对不上的值，浏览器于是把选中项标成「没有」——格子里就空了，而且之后每刷新一次都会再赋一次那个不存在的值，一直空下去。现在改成按位置选中，选不上就明确退回「全部分类」，再也不会出现空白',
+            '修复：点进一个还没有角色的作品时（资料库里作品目录 8439 个，但角色只覆盖其中一部分），页面显示「这个分类还没有条目」并且顶部没有「返回作品列表」按钮，人就被困在里面了。现在路径导航在任何情况下都会画出来，随时能退回去',
+            '修复：分类视图那个下拉也做了同样的兜底（选不上时退回第一个分类，不再留成空白）'
+        ]
+    },
     {
         version: '3.3.3',
         date: '2026-12-06',
@@ -14896,7 +14920,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.3';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.4';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

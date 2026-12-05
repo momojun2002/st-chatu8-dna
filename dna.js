@@ -170,8 +170,6 @@ const DEFAULTS = {
     ranobePresetMergeSystem: false,
     seedRanobePreset: '',      // 内置同人预设装过没有
     seedRanobePresetVer: '',
-    seedSendPreset: '',        // 内置「发送数据」预设装过没有
-    seedSendPresetVer: '',
     llmProfileRanobe: '',      // 同人库用哪份 LLM 配置（空 = 跟着手动生成）
     /* 「酒馆后端代理」：按页签各自一个开关。开了之后 AI 请求发给酒馆自己的
        /api/backends/chat-completions/generate，由 ST 后端去访问真实 API，
@@ -357,7 +355,7 @@ function loadSettings() {
     /* 内置库来源只认这两个值；老版本没这个字段，一律回落到插件自带 */
     if (out.ranobeBuiltinSrc !== 'custom') out.ranobeBuiltinSrc = 'zip';
     if (!out.presetsRanobe || typeof out.presetsRanobe !== 'object' || Array.isArray(out.presetsRanobe)) out.presetsRanobe = {};
-    for (const k of ['ranobePresetName', 'seedRanobePreset', 'seedRanobePresetVer', 'llmProfileRanobe', 'seedSendPreset', 'seedSendPresetVer']) {
+    for (const k of ['ranobePresetName', 'seedRanobePreset', 'seedRanobePresetVer', 'llmProfileRanobe']) {
         if (typeof out[k] !== 'string') out[k] = '';
     }
     for (const k of ['ranobePresetEnabled', 'ranobePresetMergeSystem']) {
@@ -2446,21 +2444,24 @@ function removePreset(scope) {
 
 /* ------------------------- 内置默认预设 ------------------------- */
 /* 档案库那份：读剧情正文检索人物生成 DNA（纯 ASCII 文件名，避免解压后中文名取不到） */
-const DEFAULT_PRESET_FILE = 'presets/st_chatu8_lib_storytext_9fields_v3.json';
-const DEFAULT_PRESET_NAME = '昆仑DNA档案记录版';
+const DEFAULT_PRESET_FILE = 'presets/st_chatu8_lib_storytext_9fields_v4.json';
+const DEFAULT_PRESET_NAME = 'DNA档案记录版';
 /* 上一版内置预设的名字：装新版时自动退场，免得库里堆两份 */
-const LEGACY_PRESET_NAMES = ['昆仑DNA档案记录版 · 九字段'];
+/* 装新版时自动退场（只删插件自己装的，用户自己导入的同名预设不动）：
+   - 最早的九字段版
+   - 3.2.3 之前的档案库内置版
+   - 3.2.3 里临时做过的那份独立「含世界书数据」预设（现在并进档案库内置版了） */
+const LEGACY_PRESET_NAMES = [
+    '昆仑DNA档案记录版 · 九字段',
+    '昆仑DNA档案记录版',
+    '昆仑DNA档案记录版 · 含世界书数据'
+];
 /* 手动生成那份：读世界书条目 / 角色管理设定，不读剧情正文 */
 const DEFAULT_GEN_PRESET_FILE = 'presets/st_chatu8_gen_worldbook_chars_v3.json';   // 纯 ASCII 文件名，避免解压后中文名取不到
 const DEFAULT_GEN_PRESET_NAME = '昆仑DNA建档版 · 世界书角色';
 /* 同人资料库 / 按世界书生成：这两页共用一份上下文预设（内置一份同人版） */
 const DEFAULT_RANOBE_PRESET_FILE = 'presets/st_chatu8_ranobe_fanfic_v1.json';
 const DEFAULT_RANOBE_PRESET_NAME = '昆仑DNA同人档案记录版';
-/* 「发送数据」专用预设：跟档案库那份一样，只是把 {{世界书数据}} 显式排在 {{正文}} 后面。
-   社区创作者不用改自己那份预设，直接选这份就能用；用自己的预设也不会丢世界书数据
-   （assemblePresetMessages 会自动把它接在剧情正文后面）。 */
-const DEFAULT_SEND_PRESET_FILE = 'presets/st_chatu8_senddata_worldbook_v1.json';
-const DEFAULT_SEND_PRESET_NAME = '昆仑DNA档案记录版 · 含世界书数据';
 /* 内置同人库：旧的单文件 JSON（44MB）在手机上经常读不出来，已经删掉了。
    现在改用插件自带的分类条目包：8089 个分类 json 装在一个 zip 里，
    点「重载内置库」时才用 JSZip 解压合并（解压要十几秒，所以不做自动加载）。 */
@@ -2470,7 +2471,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v2.9.31';
+const BUILTIN_PRESET_VER = 'v3.2.4';
 
 
 /* 装一次内置默认预设。装过就记住（seedPreset），以后就算删掉也不会每次刷新又冒出来 */
@@ -2566,35 +2567,6 @@ async function ensureDefaultGenPreset(force) {
 /* 用户点「更新内置」时走这里：把那份内置预设强制刷成插件里的最新版本。
    只管内置那一份，自己导入 / 新建的预设一概不动。 */
 /* 内置同人预设：装过一次就不再动，内置改版（BUILTIN_PRESET_VER 变了）自动重装 */
-/* 「发送数据」专用预设：装进档案库的预设库（下拉里就能选），
-   但它 **不抢占** 用户当前选中的预设——只是多出一份可选。
-   社区创作者因此不必改自己那份预设：要显式排位置就选这份；
-   用自己的预设也不会丢世界书数据，assemblePresetMessages 会自动接在剧情正文后面。 */
-async function ensureSendDataPreset(force) {
-    if (!force && S.seedSendPreset === DEFAULT_SEND_PRESET_FILE && S.seedSendPresetVer === BUILTIN_PRESET_VER) return false;
-    try {
-        const url = new URL(DEFAULT_SEND_PRESET_FILE, import.meta.url).toString();
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) { log('内置「发送数据」预设读取失败：HTTP ' + res.status, 'error'); return false; }
-        const data = await res.json();
-        const found = pickPresetsFromFile(data);
-        const names = Object.keys(found);
-        if (!names.length) { log('内置「发送数据」预设里没找到条目', 'error'); return false; }
-        for (const n of names) {
-            S.presets[n] = { entries: found[n], importedAt: Date.now(), source: '内置默认预设' };
-        }
-        S.seedSendPreset = DEFAULT_SEND_PRESET_FILE;
-        S.seedSendPresetVer = BUILTIN_PRESET_VER;
-        saveSettings(true);
-        try { renderPresetCard('lib'); } catch (e) { /* 页签还没挂上就算了 */ }
-        log('已装好「发送数据」专用预设「' + names[0] + '」（' + found[names[0]].length + ' 条，在自动生成页的预设下拉里）');
-        return true;
-    } catch (e) {
-        log('装「发送数据」预设失败：' + (e && e.message ? e.message : e), 'error');
-        return false;
-    }
-}
-
 async function ensureDefaultRanobePreset(force) {
     if (!force && S.seedRanobePreset === DEFAULT_RANOBE_PRESET_FILE && S.seedRanobePresetVer === BUILTIN_PRESET_VER) return false;
     try {
@@ -9571,7 +9543,7 @@ const PANEL_HTML = `
       <h3><i class="fa-solid fa-share-nodes"></i> 发送数据</h3>
       <div class="dna-hint">从世界书里挑条目。勾上的条目正文会作为<b>【世界书数据】</b>接在自动生成的「剧情正文」后面，一起发给 LLM。这里只读世界书，不会改动里面任何内容。<br>
         勾选按<b>角色卡 / 存档</b>分开存（口径跟档案库分库一致）：A 角色卡勾的不会出现在 B 角色卡；和「手动生成 → 按世界书条目生成」也各自独立。</div>
-      <div class="dna-hint">代码里已经内置一份专用预设「<b>昆仑DNA档案记录版 · 含世界书数据</b>」（在「自动生成 → 上下文预设」的下拉里）：它把【世界书数据】明确定在【剧情正文】后面。继续用你/社区自己那份预设也可以，世界书数据会自动接到剧情正文后面，不需要改预设。</div>
+      <div class="dna-hint">档案库的内置预设「<b>DNA档案记录版</b>」（「自动生成 → 上下文预设」下拉里）已经把【世界书数据】定在【剧情正文】后面。继续用你自己 / 社区的预设也可以，世界书数据会自动接到剧情正文后面，不需要改预设。</div>
 
       <div class="st-chatu8-field">
         <label>世界书来源</label>
@@ -9718,7 +9690,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.2.3</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.2.4</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11411,7 +11383,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.2.3';
+const DNA_VERSION = '3.2.4';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13717,7 +13689,6 @@ function boot() {
     ensureDefaultPreset()
         .then(() => ensureDefaultGenPreset())
         .then(() => ensureDefaultRanobePreset())
-        .then(() => ensureSendDataPreset())
         .then(() => { try { migrateGenPresets(); } catch (e) { /* 迁移失败不影响使用 */ } })
         .then(() => {
             try { renderPresetCard('lib'); renderPresetCard('gen'); renderPresetCard('ranobe'); } catch (e) { /* 页签还没挂上就算了，fill() 会再渲染 */ }
@@ -13739,7 +13710,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.2.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.2.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13935,6 +13906,15 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.2.4',
+        date: '2026-12-05',
+        changes: [
+            '修改：档案库的内置预设换成新的一份，名字改为「DNA档案记录版」，它已经把【世界书数据】定在【剧情正文】后面',
+            '升级自动换新：更新到这一版后，旧的内置「昆仑DNA档案记录版」「昆仑DNA档案记录版 · 九字段」，以及上一版临时那份「昆仑DNA档案记录版 · 含世界书数据」会被自动删除，当前选中项直接切到新的「DNA档案记录版」；你自己导入 / 新建的预设一概不动',
+            '说明：「更新内置」按钮刷的也是这份新的「DNA档案记录版」'
+        ]
+    },
     {
         version: '3.2.3',
         date: '2026-12-05',
@@ -14134,7 +14114,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.2.3';
+window.__ST_CHATU8_DNA_VERSION__ = '3.2.4';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

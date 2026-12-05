@@ -3038,8 +3038,10 @@ function libState(scope) {
     /* wiped：整库被「清空全部」过（true = 内置本体一条都不进列表，只留自己新增的）。
        不逐条记 deleted 是因为内置有 10 万条，光记删除就能把设置撑爆。 */
     if (typeof bag.wiped !== 'boolean') bag.wiped = false;
-    /* view：同人库的三个栏位 —— cat 分类（角色）/ work 作品 / outfit 服装 */
+    /* view：同人库的栏位 —— cat 分类（角色，默认）/ work 作品 / outfit 服装 */
     if (bag.view !== 'work' && bag.view !== 'outfit') bag.view = 'cat';
+    /* ipAlt：作品 / 服装视图里的分类筛选（存分类名），跟分类视图的 ip（作品 tag）互不干扰 */
+    if (typeof bag.ipAlt !== 'string') bag.ipAlt = '';
     return bag;
 }
 
@@ -4024,18 +4026,135 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 }
 
 const SEND_CROW_CSS = String.raw`
-/* 发送数据的勾选行：一行 30px（参考智绘姬那边的列表尺寸），书几十本、条目几百条也不用滚半天 */
+/* 发送数据的勾选行：32px 一行，自绘方框 + 选中左侧色条 + 胶囊标签，
+   跟档案库别处的圆角卡片风格一致，但比通用条目行矮一半 */
 #st-chatu8-settings #dna-tab .dna-entries[data-dna="sendBookList"],
-#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendEntryList"]{padding:4px;max-height:300px}
-#st-chatu8-settings #dna-tab .dna-crow{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:6px;cursor:pointer;font-size:.8rem;line-height:1}
+#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendEntryList"]{
+    padding:5px;
+    max-height:300px;
+    border-radius:10px;
+    background:var(--st-chatu8-bg-tertiary,rgba(128,128,128,.1))
+}
+#st-chatu8-settings #dna-tab .dna-crow{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:9px;
+    height:32px;
+    padding:0 10px 0 9px;
+    border-radius:7px;
+    cursor:pointer;
+    font-size:.82rem;
+    line-height:1;
+    transition:background-color .14s,box-shadow .14s
+}
 #st-chatu8-settings #dna-tab .dna-crow+.dna-crow{margin-top:1px}
-#st-chatu8-settings #dna-tab .dna-crow:hover{background:rgba(128,128,128,.12)}
+#st-chatu8-settings #dna-tab .dna-crow:hover{background:rgba(128,128,128,.13)}
 #st-chatu8-settings #dna-tab .dna-crow.is-on{background:rgba(74,144,226,.1)}
-#st-chatu8-settings #dna-tab .dna-crow.is-focus{background:rgba(74,144,226,.18);box-shadow:inset 2px 0 0 var(--st-chatu8-accent-primary,#4a90e2)}
-#st-chatu8-settings #dna-tab .dna-crow-cb{flex:0 0 auto;width:15px;height:15px;margin:0;padding:0;cursor:pointer;accent-color:var(--st-chatu8-accent-primary,#4a90e2)}
-#st-chatu8-settings #dna-tab .dna-crow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#st-chatu8-settings #dna-tab .dna-crow-meta{flex:0 0 auto;font-size:.72rem;opacity:.55}
-#st-chatu8-settings #dna-tab .dna-crow-tag{flex:0 0 auto;font-size:.72rem;opacity:.6;margin-left:2px}
+#st-chatu8-settings #dna-tab .dna-crow.is-on::before{
+    content:"";
+    position:absolute;
+    left:0;
+    top:7px;
+    bottom:7px;
+    width:2.5px;
+    border-radius:2px;
+    background:var(--st-chatu8-accent-primary,#4a90e2)
+}
+#st-chatu8-settings #dna-tab .dna-crow.is-focus{
+    background:rgba(74,144,226,.17);
+    box-shadow:inset 0 0 0 1px rgba(74,144,226,.35)
+}
+#st-chatu8-settings #dna-tab .dna-crow.is-focus::before{
+    content:"";
+    position:absolute;
+    left:0;
+    top:7px;
+    bottom:7px;
+    width:2.5px;
+    border-radius:2px;
+    background:var(--st-chatu8-accent-primary,#4a90e2)
+}
+/* 自绘方框：原生 checkbox 太灰，跟别处的圆角风格也不搭 */
+#st-chatu8-settings #dna-tab .dna-crow-cb{
+    -webkit-appearance:none;
+    appearance:none;
+    position:relative;
+    flex:0 0 auto;
+    width:15px;
+    height:15px;
+    margin:0;
+    padding:0;
+    border:1.5px solid var(--st-chatu8-border-color,rgba(128,128,128,.55));
+    border-radius:4px;
+    background:transparent;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-crow:hover .dna-crow-cb{border-color:var(--st-chatu8-accent-primary,#4a90e2)}
+#st-chatu8-settings #dna-tab .dna-crow-cb:checked{
+    border-color:var(--st-chatu8-accent-primary,#4a90e2);
+    background:var(--st-chatu8-accent-primary,#4a90e2)
+}
+#st-chatu8-settings #dna-tab .dna-crow-cb:checked::after{
+    content:"";
+    position:absolute;
+    left:4px;
+    top:0px;
+    width:4px;
+    height:8px;
+    border:solid #fff;
+    border-width:0 2px 2px 0;
+    transform:rotate(45deg)
+}
+#st-chatu8-settings #dna-tab .dna-crow-cb:focus-visible{outline:2px solid rgba(74,144,226,.5);outline-offset:1px}
+#st-chatu8-settings #dna-tab .dna-crow-name{
+    flex:1 1 auto;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    transition:font-weight .14s,opacity .14s
+}
+#st-chatu8-settings #dna-tab .dna-crow.is-on .dna-crow-name{font-weight:500}
+/* 胶囊标签：跟随 / 关键词 */
+#st-chatu8-settings #dna-tab .dna-crow-tag{
+    display:inline-block;
+    max-width:38%;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    vertical-align:bottom;
+    margin-left:5px;
+    padding:2px 6px;
+    border-radius:999px;
+    background:rgba(128,128,128,.18);
+    color:var(--st-chatu8-text-secondary,inherit);
+    font-size:.68rem;
+    font-weight:400;
+    line-height:1.25
+}
+#st-chatu8-settings #dna-tab .dna-crow.is-focus .dna-crow-tag{background:rgba(74,144,226,.22)}
+/* 发送数据的工具条：搜索框吃掉剩余宽度，四个图标按钮紧凑排一行 */
+#st-chatu8-settings #dna-tab .dna-send-tools{align-items:center;gap:6px;margin-bottom:6px}
+#st-chatu8-settings #dna-tab .dna-send-tools .dna-search{flex:1 1 130px;width:auto;max-width:none;min-width:0}
+#st-chatu8-settings #dna-tab .dna-send-tools .st-chatu8-btn{
+    flex:0 0 auto;
+    width:30px;
+    height:30px;
+    padding:0;
+    border-radius:7px;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    font-size:.8rem
+}
+#st-chatu8-settings #dna-tab .dna-crow-meta{
+    flex:0 0 auto;
+    font-size:.7rem;
+    opacity:.5;
+    font-variant-numeric:tabular-nums
+}
 `;
 const RANOBE_VIEW_CSS = String.raw`
 /* 同人库三个栏位：分类（角色）/ 作品 / 服装 */
@@ -7785,28 +7904,56 @@ function libOutfitDetail(outfit) {
     if (close) close.addEventListener('click', () => dnaModalClose());
 }
 
-/* 作品 / 服装这两个视图的渲染：不复用分类那套筛选，只按搜索词过滤 + 分页 */
+/* 作品 / 服装视图的分类清单：[{ name, n }]，按条目数从多到少。
+   5.8 万套服装统计一遍在手机上要几十毫秒，所以按「资料库版本 + 条数」缓存，
+   数据没换就直接用上次的结果。 */
+let RANOBE_ALT_CAT_CACHE = { sig: '', work: [], outfit: [] };
+function ranobeAltCats(view) {
+    const kind = (view === 'outfit') ? 'outfit' : 'work';
+    const sig = RANOBE_META_VER + '|' + RANOBE_WORK_LIST.length + '|' + RANOBE_OUTFITS.length;
+    if (RANOBE_ALT_CAT_CACHE.sig !== sig) RANOBE_ALT_CAT_CACHE = { sig, work: [], outfit: [] };
+    if (RANOBE_ALT_CAT_CACHE[kind].length) return RANOBE_ALT_CAT_CACHE[kind];
+    const src = (kind === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
+    const m = new Map();
+    for (const x of src) {
+        const c = String((x && x.cat) || '').trim();
+        if (!c) continue;
+        m.set(c, (m.get(c) || 0) + 1);
+    }
+    const list = Array.from(m.entries())
+        .map((e) => ({ name: e[0], n: e[1] }))
+        .sort((a, b) => b.n - a.n || String(a.name).localeCompare(String(b.name), 'zh'));
+    RANOBE_ALT_CAT_CACHE[kind] = list;
+    return list;
+}
+
+/* 作品 / 服装这两个视图的渲染：按搜索词 + 分类过滤 + 分页 */
 async function renderLibAlt(tag, view) {
     const st = libState(libScopeOf(tag));
     const listBox = libEl(tag, 'List');
     const pagerBox = libEl(tag, 'Pager');
     const ipSel = libEl(tag, 'Ip');
-    /* 从作品 / 服装栏位切回分类时，要解除那边的禁用状态 */
-    if (ipSel) ipSel.disabled = false;
-    /* 作品的分类下拉在这两个视图里没意义，留着会让人以为筛选生效了 */
-    if (ipSel) {
-        ipSel.innerHTML = '<option value="">（作品 / 服装视图不按分类筛选）</option>';
-        ipSel.disabled = true;
-    }
     const q = String(st.q || '').trim().toLowerCase();
     const src = (view === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
-    const hit = !q ? src : src.filter((x) => {
+    /* 分类下拉：作品 / 服装视图筛的是「作品分类 / 服装分类」，选项按当前视图的数据算 */
+    const cats = ranobeAltCats(view);
+    if (ipSel) {
+        ipSel.disabled = false;
+        /* 换视图后旧筛选可能在新视图里不存在，自动落回「全部分类」 */
+        if (st.ipAlt && !cats.some((c) => c.name === st.ipAlt)) st.ipAlt = '';
+        ipSel.innerHTML = '<option value="">全部分类（' + src.length + '）</option>'
+            + cats.map((c) => '<option value="' + esc(c.name) + '">' + esc(c.name) + '（' + c.n + '）</option>').join('');
+        if (ipSel.value !== String(st.ipAlt || '')) ipSel.value = String(st.ipAlt || '');
+    }
+    let hit = !q ? src : src.filter((x) => {
         const hay = (view === 'work')
             ? [x.name, x.tag, x.cat, x.year, x.kind, x.region].join(' ')
             : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
         return hay.toLowerCase().indexOf(q) >= 0;
     });
-    libSetText(tag, 'Count', q ? (hit.length + ' / ' + src.length) : String(hit.length));
+    /* 分类筛选（作品按 workMeta 的分类，服装按服装自己的分类） */
+    if (st.ipAlt) hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.ipAlt);
+    libSetText(tag, 'Count', (q || st.ipAlt) ? (hit.length + ' / ' + src.length) : String(hit.length));
     libSetText(tag, 'Meta', (view === 'work')
         ? ('资料库共 ' + RANOBE_WORK_LIST.length + ' 个作品' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : ''))
         : ('资料库共 ' + RANOBE_OUTFITS.length + ' 套服装' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : '')));
@@ -7882,6 +8029,8 @@ async function renderLib(tag) {
     let hit = q ? all.filter((e) => libHit(e, q, scope)) : all;
     /* 按作品（IP）收窄；下拉本身也从这份库算出来 */
     const ipSel = libEl(tag, 'Ip');
+    /* 从作品 / 服装视图切回来时，那边可能把下拉禁用过 / 塞过别的选项，这里重置 */
+    if (ipSel) ipSel.disabled = false;
     /* 下拉跟着搜索词走：输「龙珠」下拉里就只剩龙珠，并且自动切过去；
        输人名（下拉里没有同名分类）就退到「含这个人的分类」并切过去 */
     const keepIp = String(st.ip || '');
@@ -9848,9 +9997,6 @@ const PANEL_HTML = `
   <div class="dna-panel" data-dna-panel="send">
     <div class="st-chatu8-settings-section">
       <h3><i class="fa-solid fa-share-nodes"></i> 发送数据</h3>
-      <div class="dna-hint">从世界书里挑条目。勾上的条目正文会作为<b>【世界书数据】</b>接在自动生成的「剧情正文」后面，一起发给 LLM。这里只读世界书，不会改动里面任何内容。<br>
-        勾选按<b>角色卡 / 存档</b>分开存（口径跟档案库分库一致）：A 角色卡勾的不会出现在 B 角色卡；和「手动生成 → 按世界书条目生成」也各自独立。</div>
-      <div class="dna-hint">档案库的内置预设「<b>DNA档案记录版</b>」（「自动生成 → 上下文预设」下拉里）已经把【世界书数据】定在【剧情正文】后面。继续用你自己 / 社区的预设也可以，世界书数据会自动接到剧情正文后面，不需要改预设。</div>
 
       <div class="st-chatu8-field">
         <label>世界书来源</label>
@@ -9861,16 +10007,15 @@ const PANEL_HTML = `
       </div>
       <div class="st-chatu8-field-col" data-dna="sendBookRow">
         <label>世界书（可多选）<span class="dna-count" data-dna="sendBookCount">0 本</span></label>
-        <div class="dna-inline-row">
-          <input type="text" class="st-chatu8-text-input" data-dna="sendBookSearch" placeholder="搜世界书…">
-          <button class="st-chatu8-btn" data-dna="sendBookAll" title="把所有世界书都选上"><i class="fa-solid fa-check-double"></i>全选</button>
-          <button class="st-chatu8-btn" data-dna="sendBookNone" title="一本都不选"><i class="fa-solid fa-eraser"></i>清空</button>
-          <button class="st-chatu8-btn" data-dna="sendBookFollow" title="清掉手动选择，回到跟随角色卡的主世界书"><i class="fa-solid fa-user-check"></i>跟随角色卡</button>
-          <button class="st-chatu8-btn" data-dna="sendReload"><i class="fa-solid fa-rotate"></i>重新读取</button>
+        <div class="dna-inline-row dna-send-tools">
+          <input type="text" class="st-chatu8-text-input dna-search" data-dna="sendBookSearch" placeholder="搜世界书…">
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookAll" title="把所有世界书都选上"><i class="fa-solid fa-check-double"></i></button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookNone" title="一本都不选"><i class="fa-solid fa-eraser"></i></button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookFollow" title="清掉手动选择，回到跟随角色卡的主世界书"><i class="fa-solid fa-user-check"></i></button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendReload" title="重新读取世界书"><i class="fa-solid fa-rotate"></i></button>
         </div>
         <div class="dna-entries" data-dna="sendBookList"></div>
       </div>
-      <div class="dna-hint" data-dna="sendBookHint"></div>
 
       <div class="dna-entry-head">
         <span class="dna-entry-head-t">世界书条目 <span class="dna-count" data-dna="sendEntryCount">0 / 0</span> <span class="dna-badge" data-dna="sendEntryScope" style="display:none"></span></span>
@@ -10003,7 +10148,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11791,7 +11936,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.1';
+const DNA_VERSION = '3.3.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12301,7 +12446,10 @@ function bindPanel() {
         });
         one('Ip', 'change', (e) => {
             const st2 = libState(libScopeOf(tag));
-            st2.ip = String((e.target && e.target.value) || '');
+            const v = String((e.target && e.target.value) || '');
+            /* 作品 / 服装视图筛的是「分类名」，分类视图筛的是「作品 tag」，各存各的 */
+            if (libScopeOf(tag) === 'ranobe' && libViewOf('ranobe') !== 'cat') st2.ipAlt = v;
+            else st2.ip = v;
             st2.page = 1;
             saveSettings(true);
             renderLib(tag).catch(() => { /* 忽略 */ });
@@ -14185,7 +14333,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14381,6 +14529,16 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.2',
+        date: '2026-12-06',
+        changes: [
+            '修复：点了「作品」/「服装」栏位后分类筛选下拉会失效（显示「作品 / 服装视图不按分类筛选」）；现在它跟着这两个视图一起用——作品按作品的分类筛、服装按服装的分类筛，分类和搜索词可以叠加，分类清单会缓存不会反复算 5.8 万条',
+            '美化：「发送数据」的勾选行重做——自绘方框、悬停 / 选中态、选中项左侧色条、「跟随 / 关键词」改成胶囊标签、字数用等宽数字',
+            '美化：「发送数据」的工具条按钮缩成 30×30 图标按钮，搜索框自动吃掉剩余宽度',
+            '修改：「发送数据」页的说明文字全部去掉，只留表单本身'
+        ]
+    },
     {
         version: '3.3.1',
         date: '2026-12-06',
@@ -14609,7 +14767,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.1';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

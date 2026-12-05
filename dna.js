@@ -4022,6 +4022,28 @@ function dnaPayloadTagNames() {
     return names;
 }
 
+/* 主标签（写进提示词用）：直接读预设里的 {@setvar::payload_tag::XXX@}，
+   读不到才退回默认 dna_archives。
+   注意不能拿 dnaPayloadTagNames() 的最后一个 —— 预设里本来就叫 dna_archives 时不会追加，
+   最后一个是兼容名单里的「DNA记录」，会写错标签。 */
+function primaryPayloadTag() {
+    try {
+        for (const scope of ['lib', 'gen', 'ranobe']) {
+            let bag;
+            try { bag = presetBag(scope) || {}; } catch (e) { continue; }
+            for (const key in bag) {
+                const p = bag[key];
+                if (!p || !Array.isArray(p.entries)) continue;
+                for (const e of p.entries) {
+                    const m = /\{@setvar::payload_tag::([^@}\s]+)@\}/i.exec(String((e && e.content) || ''));
+                    if (m && m[1]) return String(m[1]).trim();
+                }
+            }
+        }
+    } catch (e) { /* 预设没加载就退回默认 */ }
+    return 'dna_archives';
+}
+
 function hasDnaCloseTag(raw) {
     const t = String(raw || "").toLowerCase();
     /* 用纯字符串查找而不是正则：标签名里没有需要转义的字符，省得被转义层坑到 */
@@ -4116,23 +4138,26 @@ function parseProfileList(txt) {
     const t = stripFence(txt);
     /* 硬标准：结束标签都没有，说明 AI 话没说完 —— 不用尝试解析，直接判截断 */
     const closedByTag = hasDnaCloseTag(t);
-    let list = extractProfileList(t);
-    if (!list) return null;
+    /* 仍然尝试解析一次：即便这轮要判截断，也想把解析出来的角色名写进日志，方便定位。 */
+    const list = extractProfileList(t);
     /* 判定截断：只看一件事 —— 输出里有没有结束标签 </dna_archives>
        （或 </payload_tag> / </task> / </DNA记录>，以及预设里自定义的 payload_tag）。
        有标签 = AI 把话说完；没标签 = 没说完。
        括号是否完整不再参与判定（JSON 缺括号仍会尽量补全解析，但那属于"内容瑕疵"，不据此拦截）。
        一旦判定截断，本轮解析出的几条全部丢弃：宁可这轮不记让人重跑，
-       也不要把半截数据写进档案库（会把它覆盖到的字段清空）。 */
+       也不要把半截数据写进档案库（会把它覆盖到的字段清空）。
+       注意顺序：标签判断必须在「解析失败就返回」之前。否则模型没给结束标签、JSON 又被截断
+       到解析不出来时，会先走「无法解析」分支，用户永远看不到截断横幅。 */
     if (!closedByTag) {
         lastProfileTruncated = true;
-        const n = list.length;
-        const names = list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3);
-        list = [];
+        const n = list ? list.length : 0;
+        const names = list ? list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3) : [];
         const why = '没检测到结束标签 </dna_archives>';
         log('判定为截断：' + why + ' → 本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
         log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次；也确认预设里「防截断」那条没被删', 'error');
+        return null;
     }
+    if (!list) return null;
     return list;
 }
 
@@ -5388,6 +5413,8 @@ async function callGemini(prompt, api, signal, replyMax) {
 }
 
 async function callAI(prompt, scope, replyMax, onDelta) {
+    /* 所有渠道、所有入口都从这里过：统一补上「必须输出结束标签」的硬性要求 */
+    prompt = withPayloadCloseRule(prompt);
     const api = resolveApi(scope);
     if (api.format !== 'vertex' && !api.url) throw new Error('智绘姬 LLM 页签里还没填 API 地址');
     if (!api.model) throw new Error('智绘姬 LLM 页签里还没选模型');
@@ -5396,6 +5423,31 @@ async function callAI(prompt, scope, replyMax, onDelta) {
     if (api.format === 'anthropic') return callAnthropic(prompt, api, signal, replyMax);
     if (api.format === 'gemini') return callGemini(prompt, api, signal, replyMax);
     return callOpenAI(prompt, api, signal, replyMax, onDelta, scope);
+}
+
+/* 输出格式硬性要求：每次请求末尾追加一条 system，明确「必须以结束标签收尾」。
+   预设里只有 <X>...</X> 这种管道示意、没有硬性要求，部分模型长输出时会把闭合标签吞掉，
+   而插件判定截断恰恰就看这个标签 —— 所以这里补一条强指令，缺了就算本轮作废。 */
+function payloadCloseRuleText() {
+    const tag = primaryPayloadTag();
+    /* 只约束「档案数据必须闭合」这一件事。收尾内容（防截断标记之类）一律交给上下文预设决定，
+       代码这里不点名任何具体标签 —— 预设以后换方案、社区里别人自己改，都不会被这句话干扰。 */
+    return '【输出格式硬性要求】\n'
+        + '1. 档案数据必须完整包裹在 <' + tag + '> … </' + tag + '> 之间，结束标签 </' + tag + '> 不可省略，也不要改写标签名；'
+        + '一旦缺失会被判定为输出被截断，本轮记录全部作废。\n'
+        + '2. </' + tag + '> 只标记档案数据的结束，不是整段回复的终点：'
+        + '如果预设还要求输出其他内容（例如收尾标记），请照常在它之后继续输出完毕，不要就此停止。';
+}
+
+function withPayloadCloseRule(prompt) {
+    try {
+        const rule = payloadCloseRuleText();
+        if (Array.isArray(prompt)) {
+            /* 补在最后一条，比塞进开头更能压住长输出的收尾 */
+            return prompt.concat([{ role: 'system', content: rule }]);
+        }
+        return String(prompt == null ? '' : prompt) + '\n\n' + rule;
+    } catch (e) { return prompt; }
 }
 
 /* ------------------------------ 中断请求 ------------------------------ */
@@ -7247,6 +7299,9 @@ async function runScan(opts) {
             appendAiReplyMeta('lib', '解析失败，看原文');
             log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
             log('原始返回已留在「AI 回复（实时）」窗口里', 'error');
+            /* 有结束标签但内容解析不出来：单独弹一条横幅，跟「截断」区分开，
+               否则屏幕上什么都不弹，看着就像请求失败了。 */
+            dnaBanner('建档失败，无法解析，可能是缺少解析需要的格式', 'err', 4600);
             return;
         }
         appendAiReplyMeta('lib', list.length + ' 份档案');
@@ -8280,6 +8335,7 @@ async function onLibDna(tag) {
             appendAiReplyMeta('ranobe', '解析失败，看原文');
             log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
             toast('返回解析不了，看「AI 回复（实时）」', 'error');
+            dnaBanner('建档失败，无法解析，可能是缺少解析需要的格式', 'err', 4600);
             return;
         }
         appendAiReplyMeta('ranobe', list.length + ' 份档案');
@@ -9480,7 +9536,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.1.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.1.3</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10250,6 +10306,7 @@ async function onGenDna(mode) {
                 appendAiReplyMeta('gen', '解析失败，看原文');
                 log('AI 返回无法解析：' + String(raw || '').slice(0, 300), 'error');
                 toast('返回解析不了，看「AI 回复（实时）」', 'error');
+                dnaBanner('建档失败，无法解析，可能是缺少解析需要的格式', 'err', 4600);
                 if (jobs.length === 1) return;
                 continue;
             }
@@ -10962,7 +11019,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.1.1';
+const DNA_VERSION = '3.1.3';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13236,7 +13293,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.1.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.1.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13433,6 +13490,25 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.1.3',
+        date: '2026-12-05',
+        changes: [
+            '修复：上一版硬性要求写成「</dna_archives> 是回复最后一行」，把预设的收尾内容压掉了，导致 dna 标签之后不再输出',
+            '优化：代码只强制「档案数据必须闭合」，收尾内容一律交给上下文预设（不在代码里点名任何具体标签，方便换方案或社区自行修改）',
+            '修复：模型没输出结束标签、JSON 又被截断到解析不出来时，原先走「无法解析」分支不弹截断横幅；已把结束标签判断提到解析失败判断之前，这类情况一律判截断',
+            '新增：有结束标签但内容解析不出来时，也弹横幅「建档失败，无法解析，可能是缺少解析需要的格式」，跟「被截断」的横幅区分开（以前只有日志和 toast，屏幕上什么都看不到）'
+        ]
+    },
+    {
+        version: '3.1.2',
+        date: '2026-12-05',
+        changes: [
+            '新增：每次请求末尾自动追加一条硬性要求 —— 整段回复必须以 </dna_archives> 收尾，缺了本轮作废',
+            '优化：标签名跟预设里的 {@setvar::payload_tag::XXX@} 自动同步，改了名字提示词也跟着变',
+            '修复：部分模型长输出时漏掉闭合标签，被误判成截断'
+        ]
+    },
+    {
         version: '3.1.1',
         date: '2026-12-04',
         changes: [
@@ -13576,7 +13652,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.1.1';
+window.__ST_CHATU8_DNA_VERSION__ = '3.1.3';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

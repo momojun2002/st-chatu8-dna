@@ -162,7 +162,7 @@ const DEFAULTS = {
     /* 同人资料库：内置库是插件里的一份静态文件（1130 条，不塞进 settings），
        这里只存「用户改了什么」——编辑覆盖 / 新增 / 删除 / 勾选 / 额外要求。 */
     ranobe: null,              // 结构见 loadSettings 里的 normLib
-    ranobeBuiltinSrc: 'zip',   // 内置库来源：'zip' = 插件自带的分类条目包，'custom' = 用户导入的那份（存 IndexedDB）
+    ranobeBuiltinSrc: 'remote',  // 内置库来源：'remote' = 从远程资料库下载，'custom' = 用户导入的那份（存 IndexedDB）
     wbLib: null,               // 按世界书生成：同样一套（数据源是当前角色卡世界书）
     presetsRanobe: {},         // 同人库 / 世界书页签共用的上下文预设库
     ranobePresetName: '',      // 当前选中的同人预设名
@@ -329,8 +329,14 @@ function loadSettings() {
     for (const k of Object.keys(out.sendSel)) {
         const v = out.sendSel[k];
         if (!v || typeof v !== 'object' || Array.isArray(v)) { delete out.sendSel[k]; continue; }
+        /* 老数据是单本 { book }，新数据是多本 { books, focus }；两种都收 */
+        let books = Array.isArray(v.books) ? v.books.filter((x) => typeof x === 'string' && x.trim()) : [];
+        if (!books.length && typeof v.book === 'string' && v.book.trim()) books = [v.book.trim()];
+        let focus = (typeof v.focus === 'string') ? v.focus : '';
+        if (books.indexOf(focus) < 0) focus = '';
         out.sendSel[k] = {
-            book: typeof v.book === 'string' ? v.book : '',
+            books,
+            focus,
             entries: Array.isArray(v.entries) ? v.entries.filter((x) => typeof x === 'string' && x.trim()) : []
         };
     }
@@ -353,7 +359,9 @@ function loadSettings() {
     out.ranobe = normLib(out.ranobe, true);
     out.wbLib = normLib(out.wbLib, false);
     /* 内置库来源只认这两个值；老版本没这个字段，一律回落到插件自带 */
-    if (out.ranobeBuiltinSrc !== 'custom') out.ranobeBuiltinSrc = 'zip';
+    /* 来源：'remote' = 从远程资料库下载（默认），'custom' = 用户自己导入的那份。
+   老版本存的是 'zip'（插件自带的压缩包，已删），进来一律当 remote。 */
+    if (out.ranobeBuiltinSrc !== 'custom') out.ranobeBuiltinSrc = 'remote';
     if (!out.presetsRanobe || typeof out.presetsRanobe !== 'object' || Array.isArray(out.presetsRanobe)) out.presetsRanobe = {};
     for (const k of ['ranobePresetName', 'seedRanobePreset', 'seedRanobePresetVer', 'llmProfileRanobe']) {
         if (typeof out[k] !== 'string') out[k] = '';
@@ -2462,10 +2470,10 @@ const DEFAULT_GEN_PRESET_NAME = '昆仑DNA建档版 · 世界书角色';
 /* 同人资料库 / 按世界书生成：这两页共用一份上下文预设（内置一份同人版） */
 const DEFAULT_RANOBE_PRESET_FILE = 'presets/st_chatu8_ranobe_fanfic_v1.json';
 const DEFAULT_RANOBE_PRESET_NAME = '昆仑DNA同人档案记录版';
-/* 内置同人库：旧的单文件 JSON（44MB）在手机上经常读不出来，已经删掉了。
-   现在改用插件自带的分类条目包：8089 个分类 json 装在一个 zip 里，
-   点「重载内置库」时才用 JSZip 解压合并（解压要十几秒，所以不做自动加载）。 */
-const RANOBE_ZIP_FILE = 'data/ranobe_categories.zip';
+/* 内置同人库：以前是插件自带的 data/ranobe_categories.zip（10 MB / 9332 个分类 json），
+   点「重载内置库」要整包解压，又慢又占内存。现在改成按清单从远程资料库分片下载：
+   manifest.json → meta（作品表 / 服装分类）→ 角色分片 → 服装分片，只解 gzip、不解 zip。
+   地址与加载见 loadRanobeFromRemote()。 */
 let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 works 表，分类显示直接用这个）
 
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
@@ -3030,86 +3038,221 @@ function libState(scope) {
     /* wiped：整库被「清空全部」过（true = 内置本体一条都不进列表，只留自己新增的）。
        不逐条记 deleted 是因为内置有 10 万条，光记删除就能把设置撑爆。 */
     if (typeof bag.wiped !== 'boolean') bag.wiped = false;
+    /* view：同人库的三个栏位 —— cat 分类（角色）/ work 作品 / outfit 服装 */
+    if (bag.view !== 'work' && bag.view !== 'outfit') bag.view = 'cat';
     return bag;
 }
 
 let RANOBE_BUILTIN = null;
 let RANOBE_LOADING = null;
 
-/* 拿 JSZip：页面里已经有就用现成的，没有就现加载本扩展自带的 lib/jszip.min.js。
-   独立版不再指望 chatu8.js 帮忙挂 window.JSZip。 */
-function libZipCtor() {
-    const w = (typeof window !== 'undefined') ? window : null;
-    if (!w) return null;
-    const C = w.stChatu8JSZip || w.JSZip;
-    return (typeof C === 'function') ? C : null;
-}
+/* ============================ 远程同人资料库（fanwork-atlas） ============================ */
+/* 以前内置库是插件里那个 10 MB 的 data/ranobe_categories.zip，点重载要整包解压 8000 多个 json，
+   手机上又慢又吃内存。现在改成按 manifest 下载分片：
+   清单 + meta（作品表 / 服装分类）+ 角色分片 + 服装分片，一路下来只解 gzip，不再解 zip。
+   这几个是模块级变量，不进 S——数据太大，写进设置会把 localStorage 撑爆。 */
+let RANOBE_OUTFITS = [];        // 服装：{ n, a, w, cat, wt, tag, detail, ids, d }
+let RANOBE_WORK_LIST = [];      // 作品：[{ tag, name, kind, cat, year, region, parent }]
+let RANOBE_META_VER = '';       // 资料库版本号（manifest.version）
+let RANOBE_PROGRESS = null;     // 下载进度：{ stage, done, total, text, err }
 
-let zipLibLoading = null;
-function ensureZipCtor() {
-    const cur = libZipCtor();
-    if (cur) return Promise.resolve(cur);
-    if (!zipLibLoading) {
-        zipLibLoading = new Promise((resolve, reject) => {
-            try {
-                const sc = document.createElement('script');
-                sc.src = new URL('./lib/jszip.min.js', import.meta.url).toString();
-                sc.async = true;
-                sc.onload = () => {
-                    const C = libZipCtor();
-                    if (C) resolve(C);
-                    else { zipLibLoading = null; reject(new Error('本地 jszip.min.js 加载后仍然找不到 JSZip')); }
-                };
-                sc.onerror = () => { zipLibLoading = null; reject(new Error('本地 jszip.min.js 加载失败')); };
-                document.head.appendChild(sc);
-            } catch (e) { zipLibLoading = null; reject(e); }
-        });
-    }
-    return zipLibLoading;
-}
+/* 资料库基址：manifest 里所有 file 都是相对它的路径 */
+const RANOBE_REMOTE_BASE = 'https://raw.githubusercontent.com/oju706/fanwork-atlas/main/';
+const RANOBE_MANIFEST_URL = RANOBE_REMOTE_BASE + 'manifest.json';
 
-/* 从分类条目包（zip）里解出 8089 个分类 json，合并成一份内置库。
-   只在点「重载内置库」时走这里：解压 + 解析在手机上要十几秒，不能每次进面板都来一遍。 */
-async function loadRanobeFromZip() {
-    const C = libZipCtor() || await ensureZipCtor();
-    const url = new URL(RANOBE_ZIP_FILE, import.meta.url).toString();
-    log('正在读取分类条目包…');
-    const res = await fetch(url, { cache: 'no-cache' });
-    if (!res.ok) throw new Error('读取分类条目包失败：HTTP ' + res.status);
+/* 拉一个 .json 或 .json.gz 并解析成对象。
+   gz 交给浏览器自带的 DecompressionStream 解，不引 JSZip，也不用先把整包摊成字符串。 */
+async function fetchJsonMaybeGz(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('下载失败：HTTP ' + res.status + '（' + url.split('/').pop() + '）');
     const buf = await res.arrayBuffer();
-    const zip = await C.loadAsync(buf);
-    const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir && /\.json$/i.test(n)).sort();
-    if (!names.length) throw new Error('分类条目包里没有 json 文件');
-    const works = {};
-    const chars = [];
-    let done = 0;
-    for (const n of names) {
-        done++;
-        let d = null;
-        try { d = JSON.parse(await zip.files[n].async('string')); } catch (e) { continue; }
-        const w = (d && d.works && typeof d.works === 'object') ? d.works : {};
-        for (const k of Object.keys(w)) works[k] = w[k];
-        const arr = (d && Array.isArray(d.chars)) ? d.chars : [];
-        for (const c of arr) chars.push(c);
-        if (done % 800 === 0) log('分类条目包：' + done + ' / ' + names.length + ' 个分类，已收 ' + chars.length + ' 条');
+    const bytes = new Uint8Array(buf);
+    /* gzip 魔数 1f 8b */
+    if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+        if (typeof DecompressionStream === 'function') {
+            const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+            return JSON.parse(await new Response(stream).text());
+        }
+        throw new Error('这个浏览器不支持 DecompressionStream，解不了 .json.gz（换个新一点的 Chrome / WebView）');
     }
-    if (!chars.length) throw new Error('分类条目包里没解出条目');
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+/* 进度：写完顺手刷新面板上的进度条。面板没挂上就算了。 */
+function ranobeProgress(patch) {
+    RANOBE_PROGRESS = Object.assign({ stage: '', done: 0, total: 0, text: '', err: '' }, RANOBE_PROGRESS || {}, patch || {});
+    try { renderRanobeProgress(); } catch (e) { /* 页签还没挂上 */ }
+}
+
+/* 资料库的一条角色记录 → 插件内置库里用的条目结构。
+   记录是定长数组：[名字, 别名[], 作品中文名[], 描述, 0, 字数, 角色tag, 作品tag] */
+function ranobeCharFromRecord(r) {
+    if (!Array.isArray(r)) return null;
+    const name = String(r[0] == null ? '' : r[0]).trim();
+    if (!name) return null;
+    const alias = Array.isArray(r[1]) ? r[1].map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : [];
+    const desc = String(r[3] == null ? '' : r[3]);
+    const ctag = String(r[6] == null ? '' : r[6]).trim();
+    const wtag = String(r[7] == null ? '' : r[7]).trim();
+    const uid = ctag || name;
+    return {
+        /* 同作品下不同角色 tag 不会撞；万一撞了 mergeLib 会去重 */
+        k: ctag ? (ctag + '::' + name) : (wtag ? (wtag + '::' + name) : name),
+        n: name,
+        a: alias,
+        c: 'C' + uid + '｜' + name + '｜' + ctag + '｜' + wtag,
+        w: wtag,
+        t: ctag,
+        p: [ctag, wtag].filter(Boolean).join(','),
+        d: 'none',
+        x: '[CHARACTER_LIBRARY_RECORD]\nUID=' + uid + '\nNAME=' + name
+            + '\nSOURCE=FANWORK_ATLAS\nCHARACTER_TAG=' + ctag + '\nWORK_TAG=' + wtag
+            + '\nPROMPT_PREFIX=' + name + (wtag ? (' | ' + wtag) : '')
+            + '\nDEFAULT_WARDROBE=none\n[/CHARACTER_LIBRARY_RECORD]'
+            + (desc ? ('\n' + desc) : '')
+    };
+}
+
+/* 资料库的一条服装记录 → { n, a, w, cat, wt, tag, detail, ids, d }
+   记录是定长数组：[名称, 关联[], 作品中文名[], 描述, 0, 作品tag, 分类, 作品中文名, 服装tag, 细节tag串, 分类id数组] */
+function ranobeOutfitFromRecord(r) {
+    if (!Array.isArray(r)) return null;
+    const name = String(r[0] == null ? '' : r[0]).trim();
+    if (!name) return null;
+    return {
+        n: name,
+        a: Array.isArray(r[1]) ? r[1].map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : [],
+        w: String(r[5] == null ? '' : r[5]).trim(),
+        cat: String(r[6] == null ? '' : r[6]).trim(),
+        wt: String(r[7] == null ? '' : r[7]).trim(),
+        tag: String(r[8] == null ? '' : r[8]).trim(),
+        detail: String(r[9] == null ? '' : r[9]).trim(),
+        ids: Array.isArray(r[10]) ? r[10].map((x) => String(x == null ? '' : x)).filter(Boolean) : [],
+        d: String(r[3] == null ? '' : r[3])
+    };
+}
+
+/* 从资料库下载整份内置库。force 由调用方保证（这里总是真下）。
+   流程：manifest → meta（作品表 + 服装分类）→ 角色分片 → 服装分片，每一步都报进度。 */
+async function loadRanobeFromRemote() {
+    ranobeProgress({ stage: 'manifest', done: 0, total: 0, text: '正在读取资料库清单…', err: '' });
+    log('同人库：正在从资料库读取清单…');
+    const mf = await fetchJsonMaybeGz(RANOBE_MANIFEST_URL);
+    if (!mf || typeof mf !== 'object') throw new Error('资料库清单格式不对');
+
+    const charShards = Array.isArray(mf.charShards) ? mf.charShards : [];
+    const outfitShards = Array.isArray(mf.outfitShards) ? mf.outfitShards : [];
+    const metaFile = (mf.meta && mf.meta.file) ? String(mf.meta.file) : '';
+    const totalSteps = (metaFile ? 1 : 0) + charShards.length + outfitShards.length;
+    let step = 0;
+    ranobeProgress({
+        stage: 'manifest', done: 0, total: totalSteps,
+        text: '清单：' + (mf.count || 0) + ' 个角色 / ' + (mf.outfitsCount || 0) + ' 套服装，共 '
+            + (charShards.length + outfitShards.length) + ' 个分片（' + String(mf.version || '') + '）'
+    });
+
+    /* meta：作品表（8439 个）+ 服装分类树。作品中文名靠它，分类名才对得上 */
+    const works = {};
+    const workList = [];
+    if (metaFile) {
+        step++;
+        ranobeProgress({ stage: 'meta', done: step, text: '正在下载作品 / 服装目录（' + step + ' / ' + totalSteps + '）…' });
+        const meta = await fetchJsonMaybeGz(RANOBE_REMOTE_BASE + metaFile);
+        const wm = (meta && meta.workMeta && typeof meta.workMeta === 'object') ? meta.workMeta : {};
+        for (const tag of Object.keys(wm)) {
+            const v = wm[tag];
+            if (!Array.isArray(v)) continue;
+            const name = String(v[3] == null ? '' : v[3]).trim() || tag;
+            works[tag] = name;
+            workList.push({
+                tag,
+                name,
+                kind: String(v[0] == null ? '' : v[0]),
+                cat: String(v[1] == null ? '' : v[1]),
+                year: v[2] == null ? '' : v[2],
+                region: String(v[4] == null ? '' : v[4]),
+                parent: String(v[5] == null ? '' : v[5])
+            });
+        }
+        try { workList.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh')); } catch (e) { /* 排序失败不影响 */ }
+        log('同人库：作品目录 ' + workList.length + ' 个作品');
+    }
+
+    /* 角色分片 */
+    const chars = [];
+    for (const sh of charShards) {
+        step++;
+        ranobeProgress({
+            stage: 'chars', done: step,
+            text: '正在下载角色分片 ' + (sh.id || '') + '（已收 ' + chars.length + ' / ' + (mf.count || '?') + ' 条）'
+        });
+        const part = await fetchJsonMaybeGz(RANOBE_REMOTE_BASE + String(sh.file || ''));
+        const recs = Array.isArray(part && part.records) ? part.records : [];
+        for (const r of recs) {
+            const e = ranobeCharFromRecord(r);
+            if (e) chars.push(e);
+        }
+        log('同人库：角色 ' + sh.id + ' 完成，累计 ' + chars.length + ' 条');
+    }
+    if (!chars.length) throw new Error('资料库里没读到角色记录');
+
+    /* 服装分片 */
+    const outfits = [];
+    for (const sh of outfitShards) {
+        step++;
+        ranobeProgress({
+            stage: 'outfits', done: step,
+            text: '正在下载服装分片 ' + (sh.id || '') + '（已收 ' + outfits.length + ' / ' + (mf.outfitsCount || '?') + ' 套）'
+        });
+        const part = await fetchJsonMaybeGz(RANOBE_REMOTE_BASE + String(sh.file || ''));
+        const recs = Array.isArray(part && part.outfits) ? part.outfits : [];
+        for (const r of recs) {
+            const o = ranobeOutfitFromRecord(r);
+            if (o) outfits.push(o);
+        }
+        log('同人库：服装 ' + sh.id + ' 完成，累计 ' + outfits.length + ' 套');
+    }
+
     RANOBE_WORKS = works;
+    RANOBE_WORK_LIST = workList;
+    RANOBE_OUTFITS = outfits;
+    RANOBE_META_VER = String(mf.version || '');
     RANOBE_BUILTIN = {
-        name: '日冕星谱·千曜群像（分类条目包 · ' + names.length + ' 个分类）',
-        v: '',
+        name: '同人资料库 ' + (RANOBE_META_VER || '') + '（' + chars.length + ' 角色 / ' + outfits.length + ' 服装）',
+        v: RANOBE_META_VER,
         chars
     };
-    log('内置同人资料库已从分类条目包载入：' + chars.length + ' 条（' + names.length + ' 个分类）');
-    /* 顺手落盘：下次进游戏直接从 IndexedDB 读回来，不用再点「重载内置库」、也不用再解压一遍。
+    ranobeProgress({
+        stage: 'done', done: totalSteps, total: totalSteps,
+        text: '已载入 ' + chars.length + ' 个角色 / ' + outfits.length + ' 套服装、' + workList.length + ' 个作品'
+    });
+    log('内置同人资料库已从资料库载入：' + chars.length + ' 条角色 / ' + outfits.length + ' 套服装 / ' + workList.length + ' 个作品（' + RANOBE_META_VER + '）');
+    /* 顺手落盘：下次进游戏直接从本地读回来，不用再点「重载内置库」。
        存不进去不算失败（这次照样能用），只是下次还得手点。 */
-    builtinStorePutZip({ ts: Date.now(), name: RANOBE_BUILTIN.name, works, chars }).then(() => {
+    ranobeProgress({ stage: 'cache', text: '正在缓存到本地（数据比较大，要等一会儿）…' });
+    builtinStorePutZip({ ts: Date.now(), name: RANOBE_BUILTIN.name, ver: RANOBE_META_VER, works, chars, outfits, workList }).then(() => {
         delete RANOBE_CACHE_TRIED.zip;
-        log('内置同人资料库已缓存到本地（' + chars.length + ' 条，下次进游戏直接用）');
+        delete RANOBE_CACHE_TRIED.remote;
+        ranobeProgress({ stage: 'done', text: '已缓存到本地，下次进游戏直接用' });
+        log('内置同人资料库已缓存到本地（' + chars.length + ' 条角色 / ' + outfits.length + ' 套服装）');
     }).catch((e) => {
+        ranobeProgress({ stage: 'done', text: '已载入，但缓存失败（下次还得点重载内置库）' });
         log('内置同人资料库缓存失败（不影响这次使用）：' + (e && e.message ? e.message : e), 'error');
     });
     return RANOBE_BUILTIN;
+}
+
+/* 进度条：下载时显示，下完就收起来。 */
+function renderRanobeProgress() {
+    const box = document.querySelector('#dna-tab [data-dna="ranobeProgress"]');
+    if (!box) return;
+    const p = RANOBE_PROGRESS;
+    if (!p || !p.text) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = '';
+    const pct = (p.total > 0) ? Math.max(0, Math.min(100, Math.round((p.done / p.total) * 100))) : 0;
+    const done = p.stage === 'done' || p.stage === 'cache';
+    box.innerHTML = '<div class="dna-progress-bar"><i style="width:' + (done ? 100 : pct) + '%"></i></div>'
+        + '<div class="dna-progress-text">' + esc(p.text || '') + (p.total > 0 ? ('　' + (done ? p.total : p.done) + ' / ' + p.total) : '') + '</div>';
 }
 
 /* 哪些来源的本地缓存已经查过了（没有就别每次渲染都去翻一遍 IndexedDB） */
@@ -3118,19 +3261,22 @@ let RANOBE_CACHE_TRIED = {};
 /* 没点「重载内置库」时走这里：把上次落盘的整库从 IndexedDB 读回来。
    读不到才返回 null（面板会提示去点「重载内置库」）。 */
 async function loadRanobeFromCache() {
-    const src = String(S.ranobeBuiltinSrc || 'zip');
+    const src = String(S.ranobeBuiltinSrc || 'remote');
     if (RANOBE_CACHE_TRIED[src]) return null;
     RANOBE_CACHE_TRIED[src] = true;
     try {
         const c = (src === 'custom') ? await builtinStoreGet() : await builtinStoreGetZip();
         if (!c || !Array.isArray(c.chars) || !c.chars.length) return null;
         RANOBE_WORKS = (c.works && typeof c.works === 'object') ? c.works : {};
+        RANOBE_OUTFITS = Array.isArray(c.outfits) ? c.outfits : [];
+        RANOBE_WORK_LIST = Array.isArray(c.workList) ? c.workList : [];
+        RANOBE_META_VER = String(c.ver || '');
         RANOBE_BUILTIN = {
             name: String(c.name || '内置库（本地缓存）'),
-            v: String(c.exportedAt || ''),
+            v: String(c.ver || c.exportedAt || ''),
             chars: c.chars
         };
-        log('内置同人资料库已从本地缓存载入：' + RANOBE_BUILTIN.chars.length + ' 条');
+        log('内置同人资料库已从本地缓存载入：' + RANOBE_BUILTIN.chars.length + ' 条角色 / ' + RANOBE_OUTFITS.length + ' 套服装');
         return RANOBE_BUILTIN;
     } catch (e) {
         log('读内置库本地缓存失败：' + (e && e.message ? e.message : e), 'error');
@@ -3146,7 +3292,7 @@ async function loadRanobeBuiltin(force) {
     RANOBE_LOADING = (async () => {
         try {
             /* 按「内置库来源」下拉里选的来载入 */
-            const src = String(S.ranobeBuiltinSrc || 'zip');
+            const src = String(S.ranobeBuiltinSrc || 'remote');
             if (src === 'custom') {
                 const custom = await builtinStoreGet().catch(() => null);
                 if (!custom || !Array.isArray(custom.chars) || !custom.chars.length) {
@@ -3161,7 +3307,7 @@ async function loadRanobeBuiltin(force) {
                 log('内置同人资料库已载入（你导入的内置库）：' + RANOBE_BUILTIN.chars.length + ' 条');
                 return RANOBE_BUILTIN;
             }
-            return await loadRanobeFromZip();
+            return await loadRanobeFromRemote();
         } catch (e) {
             log('内置同人资料库读取失败：' + (e && e.message ? e.message : e), 'error');
             return null;
@@ -3872,10 +4018,24 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
+
+const RANOBE_VIEW_CSS = String.raw`
+/* 同人库三个栏位：分类（角色）/ 作品 / 服装 */
+#st-chatu8-settings #dna-tab .dna-view-tabs{display:flex;gap:6px;margin:0 0 8px}
+#st-chatu8-settings #dna-tab .dna-view-tab{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 8px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.3));border-radius:8px;background:transparent;color:inherit;font-size:.85rem;line-height:1;cursor:pointer;transition:border-color .16s,background-color .16s,color .16s}
+#st-chatu8-settings #dna-tab .dna-view-tab:hover{border-color:var(--st-chatu8-accent-secondary,rgba(128,128,128,.6))}
+#st-chatu8-settings #dna-tab .dna-view-tab.active{border-color:var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-accent-primary,#4a90e2);background:rgba(74,144,226,.12)}
+#st-chatu8-settings #dna-tab .dna-view-tab i{font-size:.8rem}
+/* 资料库下载进度条 */
+#st-chatu8-settings #dna-tab .dna-ranobe-progress{margin:0 0 8px}
+#st-chatu8-settings #dna-tab .dna-progress-bar{height:6px;border-radius:999px;background:var(--st-chatu8-border-color,rgba(128,128,128,.25));overflow:hidden}
+#st-chatu8-settings #dna-tab .dna-progress-bar>i{display:block;height:100%;border-radius:999px;background:var(--st-chatu8-accent-primary,#4a90e2);transition:width .25s}
+#st-chatu8-settings #dna-tab .dna-progress-text{margin-top:4px;font-size:.78rem;opacity:.75;word-break:break-all}
+`;
 
 function renderPresetEntries(scope) {
     ensurePresetEntryStyle();
@@ -7563,6 +7723,128 @@ function ipPagerHtml(page, pages, total) {
 /* 每次渲染发一个号：期间又被触发的话，先算完的那次结果直接丢掉（免得旧结果盖新结果） */
 const LIB_RENDER_SEQ = { ranobe: 0, wb: 0 };
 
+/* 同人库的三个视图：cat = 分类（角色按作品分），work = 作品目录，outfit = 服装目录。
+   作品和服装只读远程资料库的目录数据（RANOBE_WORK_LIST / RANOBE_OUTFITS），
+   不碰条目库，所以不用等 20 万条角色载完就能看。 */
+function libViewOf(scope) {
+    const st = libState(scope);
+    const v = String(st.view || 'cat');
+    return (v === 'work' || v === 'outfit') ? v : 'cat';
+}
+
+/* 点作品 → 切回分类视图并选中这个作品，直接看它下面有哪些角色 */
+async function libGotoWork(tag, wtag) {
+    const scope = libScopeOf(tag);
+    const st = libState(scope);
+    st.view = 'cat';
+    if (String(wtag || '').trim()) st.ip = String(wtag).trim();
+    st.q = '';
+    st.ipPage = 1;
+    st.page = 1;
+    saveSettings(true);
+    await renderLib(tag);
+    toast('已切到这个作品的角色');
+}
+
+/* 服装详情弹窗：资料库里这套服装的完整记录 */
+function libOutfitDetail(outfit) {
+    if (!outfit) return;
+    const rows = [
+        ['服装名', outfit.n],
+        ['关联', (outfit.a || []).join('、')],
+        ['作品', outfit.wt || outfit.w || ''],
+        ['作品 tag', outfit.w || ''],
+        ['分类', outfit.cat],
+        ['服装 tag', outfit.tag],
+        ['细节 tag', outfit.detail],
+        ['分类 id', (outfit.ids || []).join('、')]
+    ].filter((r) => String(r[1] == null ? '' : r[1]).trim());
+    const body = '<div class="dna-kv">' + rows.map((r) =>
+        '<div><b>' + esc(r[0]) + '</b>：' + esc(String(r[1])) + '</div>').join('') + '</div>'
+        + (outfit.d ? ('<div class="st-chatu8-field-col"><label>原始记录</label>'
+            + '<textarea class="st-chatu8-textarea dna-mono" rows="8" readonly>' + esc(outfit.d) + '</textarea></div>') : '')
+        + '<div class="st-chatu8-edit-buttons dna-modal-foot">'
+        + '<button type="button" class="st-chatu8-edit-button cancel" data-modal-cancel>关闭</button></div>';
+    dnaModalOpen('服装：' + (outfit.n || ''), body);
+    const mask = dnaModalMask;
+    const close = mask ? mask.querySelector('[data-modal-cancel]') : null;
+    if (close) close.addEventListener('click', () => dnaModalClose());
+}
+
+/* 作品 / 服装这两个视图的渲染：不复用分类那套筛选，只按搜索词过滤 + 分页 */
+async function renderLibAlt(tag, view) {
+    const st = libState(libScopeOf(tag));
+    const listBox = libEl(tag, 'List');
+    const pagerBox = libEl(tag, 'Pager');
+    const ipSel = libEl(tag, 'Ip');
+    /* 从作品 / 服装栏位切回分类时，要解除那边的禁用状态 */
+    if (ipSel) ipSel.disabled = false;
+    /* 作品的分类下拉在这两个视图里没意义，留着会让人以为筛选生效了 */
+    if (ipSel) {
+        ipSel.innerHTML = '<option value="">（作品 / 服装视图不按分类筛选）</option>';
+        ipSel.disabled = true;
+    }
+    const q = String(st.q || '').trim().toLowerCase();
+    const src = (view === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
+    const hit = !q ? src : src.filter((x) => {
+        const hay = (view === 'work')
+            ? [x.name, x.tag, x.cat, x.year, x.kind, x.region].join(' ')
+            : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
+        return hay.toLowerCase().indexOf(q) >= 0;
+    });
+    libSetText(tag, 'Count', q ? (hit.length + ' / ' + src.length) : String(hit.length));
+    libSetText(tag, 'Meta', (view === 'work')
+        ? ('资料库共 ' + RANOBE_WORK_LIST.length + ' 个作品' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : ''))
+        : ('资料库共 ' + RANOBE_OUTFITS.length + ' 套服装' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : '')));
+    libSetText(tag, 'Source', '数据源：远程资料库' + (RANOBE_META_VER ? (' ' + RANOBE_META_VER) : '（还没下载）'));
+    const qEl = libEl(tag, 'Search');
+    if (qEl && document.activeElement !== qEl) qEl.value = String(st.q || '');
+    if (!listBox) return;
+    if (!src.length) {
+        listBox.innerHTML = '<div class="dna-empty">还没下载资料库目录：点「分类操作 → 重载内置库」，'
+            + '会从远程资料库按清单下载（带进度条）。</div>';
+        if (pagerBox) pagerBox.innerHTML = '';
+        return;
+    }
+    if (!hit.length) {
+        listBox.innerHTML = '<div class="dna-empty">没有匹配的' + (view === 'work' ? '作品' : '服装') + '。</div>';
+        if (pagerBox) pagerBox.innerHTML = '';
+        return;
+    }
+    const pages = Math.max(1, Math.ceil(hit.length / LIB_RENDER_MAX));
+    let page = parseInt(st.page, 10);
+    if (!(page >= 1)) page = 1;
+    if (page > pages) page = pages;
+    st.page = page;
+    const shown = hit.slice((page - 1) * LIB_RENDER_MAX, page * LIB_RENDER_MAX);
+    listBox.innerHTML = shown.map((x, ord) => {
+        const isWork = (view === 'work');
+        const sub = isWork
+            ? [x.tag, x.cat, x.year ? (x.year + ' 年') : '', x.kind === 'acg' ? 'ACG' : (x.kind || '')].filter(Boolean).join(' · ')
+            : [(x.wt || x.w), x.cat, x.tag].filter(Boolean).join(' · ');
+        return dnaEntryRowHtml({
+            on: false,
+            noCb: true,
+            boxClass: 'dna-lib-row',
+            boxAttr: (isWork ? 'data-libwork="' : 'data-liboutfit="') + esc(isWork ? x.tag : x.tag) + '" data-ord="' + ord + '"',
+            badge: isWork ? '作品' : '服装',
+            badgeColor: isWork ? '#a855f7' : '#ec4899',
+            toggleTitle: isWork ? '点一下看这个作品的角色' : '点一下看这套服装的记录',
+            title: (isWork ? x.name : x.n) + (sub ? ' · ' + sub : ''),
+            nameHtml: esc((isWork ? x.name : x.n) || '（没名字）'),
+            meta: '',
+            nameClass: 'dna-lib-name',
+            pvClass: 'dna-lib-meta',
+            pvTitle: sub,
+            previewHtml: esc(sub || (isWork ? '（没有分类信息）' : '（没有作品信息）')),
+            buttons: (isWork
+                ? '<button class="dna-mini" data-libworkgo="' + esc(x.tag) + '">看角色</button>'
+                : '<button class="dna-mini" data-liboutfitgo="' + esc(x.tag) + '">详情</button>')
+        });
+    }).join('');
+    if (pagerBox) pagerBox.innerHTML = pages > 1 ? libPagerHtml(page, pages, hit.length) : '';
+}
+
 async function renderLib(tag) {
     const tab = document.querySelector('#dna-tab');
     if (!tab) return;
@@ -7571,6 +7853,11 @@ async function renderLib(tag) {
     const seq = (LIB_RENDER_SEQ[scope] = (LIB_RENDER_SEQ[scope] || 0) + 1);
     fillBuiltinSrcSelect(tag).catch(() => { /* 忽略 */ });
     const st = libState(scope);
+    /* 作品 / 服装这两个栏位只看远程资料库的目录，不需要等 20 万条角色载完 */
+    if (scope === 'ranobe' && libViewOf(scope) !== 'cat') {
+        await renderLibAlt(tag, libViewOf(scope));
+        return;
+    }
     const listBox = libEl(tag, 'List');
     const pagerBox = libEl(tag, 'Pager');   /* 翻页条放在滚动列表外面，不用滚到底才看得到 */
     if (listBox && !LIB_CACHE[scope].length) listBox.innerHTML = '<div class="dna-empty">读取中…</div>';
@@ -7609,7 +7896,7 @@ async function renderLib(tag) {
     if (!hit.length) {
         listBox.innerHTML = '<div class="dna-empty">'
             + ((scope === 'ranobe' && !RANOBE_BUILTIN)
-                ? '内置库还没载入：点「分类操作 → 重载内置库」，会从插件自带的分类条目包里解压恢复（第一次要等十几秒）。'
+                ? '内置库还没载入：点「分类操作 → 重载内置库」，会从远程资料库按清单下载（能看到下载进度，第一次要等一会儿）。'
                 : (st.wiped && !q
                     ? ('整个库已经被清空了：点「分类操作 → ' + (scope === 'wb' ? '恢复内置' : '重载内置库') + '」可以全部找回来。')
                     : (q ? '没有匹配的条目。'
@@ -7960,8 +8247,8 @@ async function fillBuiltinSrcSelect(tag) {
             : '我导入的内置库（还没导入）';
         opt.disabled = !hasCustom;
     }
-    const want = String(S.ranobeBuiltinSrc || 'zip');
-    const eff = (want === 'custom' && !hasCustom) ? 'zip' : want;
+    const want = String(S.ranobeBuiltinSrc || 'remote');
+    const eff = (want === 'custom' && !hasCustom) ? 'remote' : want;
     if (sel.value !== eff) sel.value = eff;
     if (S.ranobeBuiltinSrc !== eff) S.ranobeBuiltinSrc = eff;
 }
@@ -8029,10 +8316,10 @@ async function onBuiltinDelete(tag) {
     RANOBE_WORKS = {};
     RANOBE_CACHE_TRIED = {};         /* 库删了，缓存结论作废 */
     BUILTIN_SRC_INFO = null;         /* 来源下拉里的库名 / 条数也重查 */
-    S.ranobeBuiltinSrc = 'zip';      /* 删掉导入的那份，来源回到插件自带 */
+    S.ranobeBuiltinSrc = 'remote';   /* 删掉导入的那份，来源回到远程资料库 */
     saveSettings(true);
-    log(LIB_LABEL[tag] + '：已删除导入的内置库，回到插件自带的那份');
-    toast('已删除导入的内置库，点「重载内置库」载入插件自带的');
+    log(LIB_LABEL[tag] + '：已删除导入的内置库，回到远程资料库');
+    toast('已删除导入的内置库，点「重载内置库」从资料库重新下载');
     renderLib(tag).catch(() => { /* 忽略 */ });
 }
 
@@ -8260,15 +8547,15 @@ async function onLibReloadRestore(tag) {
     const st = libState(scope);
     const mine = (st.added || []).length + Object.keys(st.edits || {}).length + (st.deleted || []).length + (st.wiped ? 1 : 0);
     if (!confirm(mine
-        ? ('重新载入内置库（插件自带的分类条目包，或你导入的那份），并把你改动过的 ' + mine + ' 处（删掉的 / 改过的 / 自己新增的）全部还原？'
+        ? ('重新载入内置库（远程资料库，或你导入的那份），并把你改动过的 ' + mine + ' 处（删掉的 / 改过的 / 自己新增的）全部还原？'
             + '\n\n自建的分类会留着，只是分类里的条目回到内置库里的样子。')
         : '重新载入内置库？')) return;
-    toast('正在解压分类条目包，第一次要等十几秒…');
+    toast('正在从资料库下载，进度看下面的进度条…');
     /* 先真去解压：解不出来就停手——既不动你的改动，也不谎报「已还原」 */
     const b = await loadRanobeBuiltin(true);
     if (!b || !(b.chars || []).length) {
-        toast('分类条目包没解出来（看日志面板的报错），你的条目没动', 'error');
-        log(LIB_LABEL[tag] + '：重载内置库失败，data/ranobe_categories.zip 没解出来', 'error');
+        toast('资料库下载失败（看日志面板的报错），你的条目没动', 'error');
+        log(LIB_LABEL[tag] + '：重载内置库失败，远程资料库没读出来', 'error');
         await renderLib(tag);
         return;
     }
@@ -8281,7 +8568,7 @@ async function onLibReloadRestore(tag) {
     st.page = 1;
     st.wiped = false;   /* 「清空全部」的标记一起解除，内置条目全回来 */
     saveSettings(true);
-    log(LIB_LABEL[tag] + '：已重载内置库，条目已还原（分类条目包 ' + b.chars.length + ' 条）');
+    log(LIB_LABEL[tag] + '：已重载内置库，条目已还原（资料库 ' + b.chars.length + ' 条角色 / ' + RANOBE_OUTFITS.length + ' 套服装）');
     toast('已重载内置库，条目已还原（' + b.chars.length + ' 条）');
     await renderLib(tag);
 }
@@ -8899,6 +9186,13 @@ function libPanelHtml(tag, cfg) {
         + '<div class="dna-status-row"><span class="dna-badge" ' + d('Meta') + '>—</span>'
         + (C.source ? ('<span class="dna-badge" ' + d('Source') + '>—</span>') : '')
         + '</div>'
+        /* 同人库的三个栏位：分类（角色）/ 作品 / 服装。点哪个，下面列表就列哪类数据 */
+        + (C.ipFilter ? ('<div class="dna-view-tabs" data-dna="ranobeViewTabs">'
+            + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'cat' ? ' active' : '') + '" data-dna="ranobeView" data-view="cat"><i class="fa-solid fa-layer-group"></i> 分类</button>'
+            + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'work' ? ' active' : '') + '" data-dna="ranobeView" data-view="work"><i class="fa-solid fa-masks-theater"></i> 作品</button>'
+            + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'outfit' ? ' active' : '') + '" data-dna="ranobeView" data-view="outfit"><i class="fa-solid fa-shirt"></i> 服装</button>'
+            + '</div>'
+            + '<div class="dna-hint dna-ranobe-progress" data-dna="ranobeProgress" style="display:none"></div>') : '')
         /* 搜索 + 分类这两块包一层：电脑版里并排成两列，手机版还是各自一整行 */
         + '<div class="dna-lib-filters">'
         + '<div class="st-chatu8-field"><label>搜索</label>'
@@ -8944,7 +9238,7 @@ function libPanelHtml(tag, cfg) {
                 + '<div class="st-chatu8-field-col" style="margin-top:8px">'
                 + '<label>内置库来源</label>'
                 + '<select class="st-chatu8-select" ' + d('BuiltinSrc') + '>'
-                + '<option value="zip">插件自带（分类条目包）</option>'
+                + '<option value="remote">远程资料库（按清单下载，带进度）</option>'
                 + '<option value="custom">我导入的内置库</option>'
                 + '</select>'
                 + '<div class="dna-hint" ' + d('BuiltinSrcHint') + '>点「重载内置库」才会按这里选的来源重新载入。</div>'
@@ -9552,15 +9846,21 @@ const PANEL_HTML = `
           <option value="chatu8">智绘姬世界书（条目列表）</option>
         </select>
       </div>
-      <div class="dna-inline-row" data-dna="sendBookRow">
-        <select class="st-chatu8-select" data-dna="sendBook"></select>
-        <button class="st-chatu8-btn" data-dna="sendBookFollow" title="清掉手动选择，回到跟随角色卡的主世界书"><i class="fa-solid fa-user-check"></i>跟随角色卡</button>
-        <button class="st-chatu8-btn" data-dna="sendReload"><i class="fa-solid fa-rotate"></i>重新读取</button>
+      <div class="st-chatu8-field-col" data-dna="sendBookRow">
+        <label>世界书（可多选）<span class="dna-count" data-dna="sendBookCount">0 本</span></label>
+        <div class="dna-inline-row">
+          <input type="text" class="st-chatu8-text-input" data-dna="sendBookSearch" placeholder="搜世界书…">
+          <button class="st-chatu8-btn" data-dna="sendBookAll" title="把所有世界书都选上"><i class="fa-solid fa-check-double"></i>全选</button>
+          <button class="st-chatu8-btn" data-dna="sendBookNone" title="一本都不选"><i class="fa-solid fa-eraser"></i>清空</button>
+          <button class="st-chatu8-btn" data-dna="sendBookFollow" title="清掉手动选择，回到跟随角色卡的主世界书"><i class="fa-solid fa-user-check"></i>跟随角色卡</button>
+          <button class="st-chatu8-btn" data-dna="sendReload"><i class="fa-solid fa-rotate"></i>重新读取</button>
+        </div>
+        <div class="dna-entries" data-dna="sendBookList"></div>
       </div>
       <div class="dna-hint" data-dna="sendBookHint"></div>
 
       <div class="dna-entry-head">
-        <span class="dna-entry-head-t">世界书条目 <span class="dna-count" data-dna="sendEntryCount">0 / 0</span></span>
+        <span class="dna-entry-head-t">世界书条目 <span class="dna-count" data-dna="sendEntryCount">0 / 0</span> <span class="dna-badge" data-dna="sendEntryScope" style="display:none"></span></span>
         <span class="dna-entry-tools">
           <input type="text" class="st-chatu8-text-input dna-search" data-dna="sendEntrySearch" placeholder="搜条目…">
           <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryAll">全选</button>
@@ -9690,7 +9990,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.2.4</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -9912,8 +10212,8 @@ function dnaEntryRowHtml(o) {
     return '<div class="' + (o.boxClass || 'dna-entry-item') + (o.on ? ' is-on' : '') + '" style="padding:0"' + (o.boxAttr ? ' ' + o.boxAttr : '') + '>'
         + '<div class="dna-entry-line" style="' + LINE + '">'
         + '<div style="' + ROW + '">'
-        + '<div class="st-chatu8-entry-toggle" style="' + ON + '" title="' + esc(o.toggleTitle || '选中 / 不选') + '">'
-        + '<input type="checkbox"' + (o.on ? ' checked' : '') + (o.cbAttr ? ' ' + o.cbAttr : '') + '><span class="st-chatu8-slider"></span></div>'
+        + (o.noCb ? '' : ('<div class="st-chatu8-entry-toggle" style="' + ON + '" title="' + esc(o.toggleTitle || '选中 / 不选') + '">'
+            + '<input type="checkbox"' + (o.on ? ' checked' : '') + (o.cbAttr ? ' ' + o.cbAttr : '') + '><span class="st-chatu8-slider"></span></div>'))
         + (o.badge ? '<span class="st-chatu8-entry-role-badge" style="flex:0 0 auto;background-color:' +
             (o.badgeColor || '#3b82f6') + '33;color:' + (o.badgeColor || '#3b82f6') + '">' + esc(o.badge) + '</span>' : '')
         + '<span class="' + (o.nameClass || 'dna-entry-name') + '" style="' + NAME + '" title="' + esc(o.title || '') + '">'
@@ -10663,9 +10963,12 @@ function migrateSendSelOnce() {
     if (!legacyEntries.length && !legacyBook) return;
     const k = cardKey();
     if (!S.sendSel || typeof S.sendSel !== 'object') S.sendSel = {};
-    const cur = (S.sendSel[k] && typeof S.sendSel[k] === 'object') ? S.sendSel[k] : { book: '', entries: [] };
+    const cur = (S.sendSel[k] && typeof S.sendSel[k] === 'object') ? S.sendSel[k] : { books: [], focus: '', entries: [] };
+    const books = Array.isArray(cur.books) ? cur.books.slice() : (cur.book ? [cur.book] : []);
+    if (!books.length && legacyBook) books.push(legacyBook);
     S.sendSel[k] = {
-        book: cur.book || legacyBook,
+        books,
+        focus: (typeof cur.focus === 'string' && books.indexOf(cur.focus) >= 0) ? cur.focus : '',
         entries: (Array.isArray(cur.entries) && cur.entries.length) ? cur.entries : legacyEntries.slice()
     };
     S.sendEntries = [];
@@ -10674,19 +10977,22 @@ function migrateSendSelOnce() {
     log('已把「发送数据」原有的勾选迁到当前库「' + cardLabel() + '」（以后各角色卡 / 存档分开存）');
 }
 
-/* 当前分库的勾选。没记录过就是空的 */
+/* 当前分库的选择：books = 手动挑的世界书（可多本），focus = 条目区只看哪一本（'' = 全部），
+   entries = 勾上的条目 key（带书名，形如「书A::3」）。没记录过就是空的。 */
 function sendSelOf(key) {
     migrateSendSelOnce();
     const k = key || cardKey();
     const all = (S.sendSel && typeof S.sendSel === 'object') ? S.sendSel : {};
     const cur = all[k];
     if (cur && typeof cur === 'object') {
-        return {
-            book: typeof cur.book === 'string' ? cur.book : '',
-            entries: Array.isArray(cur.entries) ? cur.entries : []
-        };
+        /* 老版本是单本（book）；现在多本（books）+ 当前筛哪本（focus）。
+           老数据进来就当成「只选了那一本」，勾选原样留着 */
+        let books = Array.isArray(cur.books) ? cur.books.filter((x) => typeof x === 'string' && x) : [];
+        if (!books.length && typeof cur.book === 'string' && cur.book) books = [cur.book];
+        const focus = (typeof cur.focus === 'string' && books.indexOf(cur.focus) >= 0) ? cur.focus : '';
+        return { books, focus, entries: Array.isArray(cur.entries) ? cur.entries : [] };
     }
-    return { book: '', entries: [] };
+    return { books: [], focus: '', entries: [] };
 }
 
 function sendEntriesNow() { return sendSelOf().entries; }
@@ -10694,22 +11000,44 @@ function sendEntriesNow() { return sendSelOf().entries; }
 function saveSendSel(patch) {
     const k = cardKey();
     const cur = sendSelOf(k);
+    const p = patch || {};
+    const books = Array.isArray(p.books)
+        ? p.books.filter((x) => typeof x === 'string' && x)
+        : cur.books;
+    let focus = (typeof p.focus === 'string') ? p.focus : cur.focus;
+    if (books.indexOf(focus) < 0) focus = '';
     if (!S.sendSel || typeof S.sendSel !== 'object') S.sendSel = {};
     S.sendSel[k] = {
-        book: (patch && typeof patch.book === 'string') ? patch.book : cur.book,
-        entries: (patch && Array.isArray(patch.entries)) ? patch.entries : cur.entries
+        books,
+        focus,
+        entries: Array.isArray(p.entries) ? p.entries : cur.entries
     };
     saveSettings(true);
 }
 
-/* 该读哪本世界书：手动选过就用它；没选过优先角色卡自己的主世界书，最后才退到列表第一本。 */
-function sendBookTarget(names) {
-    const picked = sendSelOf().book;
+/* 该读哪几本世界书：手动选过就用选中的那几本；没手动选过优先角色卡自己的主世界书，
+   最后才退到列表第一本。跟智绘姬一样：选了几本就并着读。 */
+function sendBooksTarget(names) {
     const list = Array.isArray(names) ? names : [];
-    if (picked) return { book: picked, follow: false };
+    const picked = sendSelOf().books.filter((b) => list.indexOf(b) >= 0);
+    if (picked.length) return { books: picked, follow: false };
     const card = cardWorldBook();
-    if (card && list.indexOf(card) >= 0) return { book: card, follow: true };
-    return { book: list[0] || '', follow: false };
+    if (card && list.indexOf(card) >= 0) return { books: [card], follow: true };
+    return { books: list.length ? [list[0]] : [], follow: false };
+}
+
+/* 读多本世界书的条目，合并成一份。一条记录读失败就跳过那一本，不让整页塌掉。 */
+async function readSendEntries(books) {
+    const out = [];
+    for (const b of (Array.isArray(books) ? books : [])) {
+        try {
+            const arr = await stWorldEntries(b);
+            for (const e of arr) out.push(e);
+        } catch (e) {
+            log('发送数据：读世界书「' + b + '」失败：' + (e && e.message ? e.message : e), 'error');
+        }
+    }
+    return out;
 }
 
 /* 按需把条目读进缓存：自动记录可能在用户没打开过「发送数据」页时触发，
@@ -10718,8 +11046,8 @@ async function ensureSendEntries() {
     if (sendEntriesCache.length) return;
     try {
         if (S.sendSource === 'chatu8') { sendEntriesCache = chatu8WorldEntries(); return; }
-        const t = sendBookTarget(await stWorldNames());
-        sendEntriesCache = t.book ? await stWorldEntries(t.book) : [];
+        const t = sendBooksTarget(await stWorldNames());
+        sendEntriesCache = await readSendEntries(t.books);
     } catch (e) {
         sendEntriesCache = [];
     }
@@ -10749,15 +11077,23 @@ function toggleSendEntry(key, on) {
     renderSendInfo();
 }
 
-/* 一次勾上 / 勾掉当前搜出来的全部条目 */
+/* 一次勾上 / 勾掉当前搜出来的全部条目（只看当前筛出来的那些，包括按书筛的） */
 function setAllSendEntries(on) {
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
-    const list = sendEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0);
+    const list = sendEntryPool().filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0);
     const set = new Set(sendEntriesNow());
     list.forEach((e) => { if (on) set.add(e.key); else set.delete(e.key); });
     saveSendSel({ entries: [...set] });
     renderSendEntries();
+}
+
+/* 条目区当前该显示哪些条目：全部，或「只看某一本」筛出来的那些 */
+function sendEntryPool() {
+    const focus = sendSelOf().focus;
+    if (!focus) return sendEntriesCache;
+    const pre = focus + '::';
+    return sendEntriesCache.filter((e) => String(e.key || '').indexOf(pre) === 0);
 }
 
 /* 计数 / 预览框：勾了什么、一共多少字，直接显示出来，
@@ -10766,6 +11102,14 @@ function renderSendInfo() {
     const picked = new Set(sendEntriesNow());
     const cnt = document.querySelector('#dna-tab [data-dna="sendEntryCount"]');
     if (cnt) cnt.textContent = picked.size + ' / ' + sendEntriesCache.length;
+    /* 当前是不是在「只看某一本」的状态 */
+    const scopeEl = document.querySelector('#dna-tab [data-dna="sendEntryScope"]');
+    if (scopeEl) {
+        const focus = sendSelOf().focus;
+        scopeEl.style.display = focus ? '' : 'none';
+        scopeEl.textContent = focus ? ('只看：' + focus) : '';
+        scopeEl.title = focus ? '点上面的书名可以取消筛选，看所有选中书的条目' : '';
+    }
     const pv = document.querySelector('#dna-tab [data-dna="sendDataPreview"]');
     if (pv) {
         const txt = sendWorldDataText();
@@ -10775,21 +11119,70 @@ function renderSendInfo() {
     }
 }
 
-/* 这本书是跟着角色卡还是手动选的，直接写在页面上，免得不知道在读哪本 */
+/* 选了哪几本、现在看哪本，直接写在页面上 */
 function renderSendBookHint() {
     const el = document.querySelector('#dna-tab [data-dna="sendBookHint"]');
     if (!el) return;
     if (S.sendSource === 'chatu8') { el.textContent = '用智绘姬世界书（只读）。'; return; }
-    const picked = sendSelOf().book;
+    const st = sendSelOf();
     const card = cardWorldBook();
-    if (picked) {
-        el.textContent = card && card !== picked
-            ? ('手动选的书：「' + picked + '」。角色卡绑定的是「' + card + '」，点「跟随角色卡」可以切回去。')
-            : ('手动选的书：「' + picked + '」。');
+    const n = st.books.length;
+    if (n) {
+        el.textContent = '手动选了 ' + n + ' 本：「' + st.books.join('」「') + '」。'
+            + (st.focus
+                ? ('现在只看「' + st.focus + '」的条目，再点一次书名就回到全部。')
+                : '下面是这几本书的全部条目，点某本书的书名可以只看它。')
+            + (card && st.books.indexOf(card) < 0
+                ? (' 角色卡绑定的是「' + card + '」，点「跟随角色卡」可以切回去。')
+                : '');
         return;
     }
-    if (card) { el.textContent = '当前跟随角色卡的主世界书「' + card + '」。'; return; }
-    el.textContent = '当前角色卡没绑定主世界书，先用列表里第一本。';
+    if (card) { el.textContent = '当前跟随角色卡的主世界书「' + card + '」。想读别的就勾上面的书。'; return; }
+    el.textContent = '当前角色卡没绑定主世界书，先用列表里第一本。想读别的就勾上面的书。';
+}
+
+/* 世界书多选列表：每行一本，勾上就并着读；点书名只筛这本书的条目 */
+let sendBookNamesCache = [];
+/* 跟随角色卡时实际在读的那几本：books 为空时用它显示勾选状态，
+   否则「跟随」状态下所有书看起来都是没勾的 */
+let sendBookFollowCache = [];
+function renderSendBookList(names, target) {
+    const box = document.querySelector('#dna-tab [data-dna="sendBookList"]');
+    if (!box) return;
+    if (Array.isArray(names)) sendBookNamesCache = names.slice();
+    const list = sendBookNamesCache;
+    const st = sendSelOf();
+    const t = target || null;
+    const sel = new Set((t && t.books && t.books.length) ? t.books
+        : (st.books.length ? st.books : sendBookFollowCache));
+    const follow = !!(t && t.follow);
+    const cntEl = document.querySelector('#dna-tab [data-dna="sendBookCount"]');
+    if (cntEl) cntEl.textContent = sel.size + ' 本';
+    if (!list.length) {
+        box.innerHTML = '<div class="dna-entries-empty">酒馆里还没有世界书。</div>';
+        return;
+    }
+    const sEl = document.querySelector('#dna-tab [data-dna="sendBookSearch"]');
+    const q = String((sEl && sEl.value) || '').trim().toLowerCase();
+    const shown = q ? list.filter((n) => String(n).toLowerCase().indexOf(q) >= 0) : list;
+    if (!shown.length) {
+        box.innerHTML = '<div class="dna-entries-empty">没有匹配的世界书。</div>';
+        return;
+    }
+    box.innerHTML = shown.map((n, ord) => dnaEntryRowHtml({
+        on: sel.has(n),
+        cbAttr: 'data-sendbook="' + esc(n) + '"',
+        boxAttr: 'data-sendbookrow="' + esc(n) + '" data-ord="' + ord + '"',
+        badge: (follow && sel.has(n)) ? '跟随' : '',
+        badgeColor: '#0ea5e9',
+        toggleTitle: '读这本世界书（可以多选，选几本就并着读）',
+        title: n,
+        nameHtml: esc(n) + (st.focus === n ? ' <span class="dna-count">只看这本</span>' : ''),
+        meta: '',
+        pvClass: 'st-chatu8-entry-preview',
+        pvTitle: st.focus === n ? '再点一次书名回到全部' : '点一下只看这本书的条目',
+        previewHtml: esc(st.focus === n ? '再点一次书名 / 这一行回到全部' : '点一下只看这本书的条目')
+    })).join('');
 }
 
 function renderSendEntries() {
@@ -10798,11 +11191,13 @@ function renderSendEntries() {
     const picked = new Set(sendEntriesNow());
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
-    const list = onFirst(sendEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0),
+    const pool = sendEntryPool();
+    const list = onFirst(pool.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0),
         (e) => picked.has(e.key));
     if (!list.length) {
         box.innerHTML = '<div class="dna-entries-empty">' +
-            (sendEntriesCache.length ? '没有匹配的条目' : '这里没有可选的条目') + '</div>';
+            (pool.length ? '没有匹配的条目'
+                : (sendEntriesCache.length ? '这本书里没有条目，或者条目的正文是空的' : '这里没有可选的条目')) + '</div>';
         renderSendInfo();
         return;
     }
@@ -10821,7 +11216,7 @@ function renderSendEntries() {
     renderSendInfo();
 }
 
-/* 读数据源：酒馆世界书（书 → 条目）或智绘姬世界书（条目列表）。只读，不改任何世界书。 */
+/* 读数据源：酒馆世界书（书可多选 → 条目）或智绘姬世界书（条目列表）。只读，不改任何世界书。 */
 async function loadSendSource() {
     const isSt = S.sendSource !== 'chatu8';
     const row = document.querySelector('#dna-tab [data-dna="sendBookRow"]');
@@ -10833,19 +11228,15 @@ async function loadSendSource() {
     try {
         if (S.sendSource === 'chatu8') {
             sendEntriesCache = chatu8WorldEntries();
+            renderSendBookList([], null);
             renderSendBookHint();
         } else {
             const names = await stWorldNames();
-            const t = sendBookTarget(names);
-            const sel = document.querySelector('#dna-tab [data-dna="sendBook"]');
-            if (sel) {
-                sel.innerHTML = names.length
-                    ? names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('')
-                    : '<option value="">（酒馆里还没有世界书）</option>';
-                if (t.book) sel.value = t.book;
-            }
+            const t = sendBooksTarget(names);
+            sendBookFollowCache = t.follow ? t.books.slice() : [];
+            renderSendBookList(names, t);
             renderSendBookHint();
-            sendEntriesCache = t.book ? await stWorldEntries(t.book) : [];
+            sendEntriesCache = await readSendEntries(t.books);
         }
     } catch (e) {
         sendEntriesCache = [];
@@ -11383,7 +11774,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.2.4';
+const DNA_VERSION = '3.3.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -11858,13 +12249,25 @@ function bindPanel() {
             try { e.target.value = ''; } catch (err) { /* 忽略 */ }
         });
         one('BuiltinSrc', 'change', (e) => {
-            const v = String((e.target && e.target.value) || 'zip');
-            S.ranobeBuiltinSrc = (v === 'custom') ? 'custom' : 'zip';
+            const v = String((e.target && e.target.value) || 'remote');
+            S.ranobeBuiltinSrc = (v === 'custom') ? 'custom' : 'remote';
             RANOBE_CACHE_TRIED = {};
             saveSettings(true);
             toast(S.ranobeBuiltinSrc === 'custom'
                 ? '内置库来源：我导入的那份（点「重载内置库」生效）'
-                : '内置库来源：插件自带（点「重载内置库」生效）');
+                : '内置库来源：远程资料库（点「重载内置库」生效）');
+        });
+        /* 三个栏位：分类 / 作品 / 服装 */
+        tab.querySelectorAll('[data-dna="ranobeView"]').forEach((b) => {
+            b.addEventListener('click', () => {
+                const v = String(b.getAttribute('data-view') || 'cat');
+                const st = libState('ranobe');
+                if (st.view === v) return;
+                st.view = (v === 'work' || v === 'outfit') ? v : 'cat';
+                st.page = 1;
+                saveSettings(true);
+                renderLib(tag).catch(() => { /* 忽略 */ });
+            });
         });
         one('BuiltinExport', 'click', () => onBuiltinExport(tag));
         one('BuiltinDelete', 'click', () => onBuiltinDelete(tag));
@@ -11948,6 +12351,29 @@ function bindPanel() {
                 if (delBtn) {
                     e.preventDefault();
                     libDeleteEntry(tag, delBtn.getAttribute('data-libdel'));
+                    return;
+                }
+                /* 作品栏位：看这个作品下面有哪些角色（切回分类视图并选中它） */
+                const wGo = (e.target && e.target.closest) ? e.target.closest('[data-libworkgo]') : null;
+                if (wGo) {
+                    e.preventDefault();
+                    libGotoWork(tag, wGo.getAttribute('data-libworkgo')).catch(() => { /* 忽略 */ });
+                    return;
+                }
+                const wRow = (e.target && e.target.closest) ? e.target.closest('[data-libwork]') : null;
+                if (wRow) {
+                    e.preventDefault();
+                    libGotoWork(tag, wRow.getAttribute('data-libwork')).catch(() => { /* 忽略 */ });
+                    return;
+                }
+                /* 服装栏位：看这套服装的完整记录 */
+                const oGo = (e.target && e.target.closest)
+                    ? (e.target.closest('[data-liboutfitgo]') || e.target.closest('[data-liboutfit]')) : null;
+                if (oGo) {
+                    e.preventDefault();
+                    const key = oGo.getAttribute('data-liboutfitgo') || oGo.getAttribute('data-liboutfit');
+                    const found = (RANOBE_OUTFITS || []).filter((o) => o && o.tag === key)[0];
+                    libOutfitDetail(found);
                     return;
                 }
                 const btn = (e.target && e.target.closest) ? e.target.closest('[data-libedit]') : null;
@@ -12078,13 +12504,48 @@ function bindPanel() {
         saveSendSel({ entries: [] });   /* 两种来源的条目 key 不通用，换来源就清空本库勾选 */
         loadSendSource();
     });
-    tab.querySelector('[data-dna="sendBook"]').addEventListener('change', (e) => {
-        /* 手动选书 = 脱离角色卡；换书后条目 key 全变，清掉本库勾选 */
-        saveSendSel({ book: e.target.value || '', entries: [] });
+    /* 世界书多选：勾上一本就并着读，取消勾选时把它下面的条目勾选一起丢掉（别的书的勾留着） */
+    tab.querySelector('[data-dna="sendBookList"]').addEventListener('change', (e) => {
+        const cb = e.target;
+        if (!cb || cb.type !== 'checkbox') return;
+        const row = cb.closest('[data-sendbookrow]');
+        if (!row) return;
+        const book = row.dataset.sendbookrow;
+        const st = sendSelOf();
+        const set = new Set(st.books);
+        if (cb.checked) set.add(book); else set.delete(book);
+        const books = [...set];
+        const entries = st.entries.filter((k) => books.some((b) => String(k).indexOf(b + '::') === 0));
+        saveSendSel({ books, entries, focus: st.focus });
+        renderSendBookList(null, { books, follow: false });
+        loadSendSource();
+    });
+    /* 点书名（不是点勾选框）：只看这本书的条目，再点一次回到全部 */
+    tab.querySelector('[data-dna="sendBookList"]').addEventListener('click', (e) => {
+        const row = (e.target && e.target.closest) ? e.target.closest('[data-sendbookrow]') : null;
+        if (!row) return;
+        if (e.target.closest('.st-chatu8-entry-toggle')) return;   /* 勾选交给 change */
+        e.preventDefault();
+        const book = row.dataset.sendbookrow;
+        const st = sendSelOf();
+        saveSendSel({ focus: st.focus === book ? '' : book });
+        renderSendBookList(null, { books: st.books, follow: false });
+        renderSendBookHint();
+        renderSendEntries();
+    });
+    tab.querySelector('[data-dna="sendBookSearch"]').addEventListener('input', () => renderSendBookList(null, null));
+    tab.querySelector('[data-dna="sendBookAll"]').addEventListener('click', () => {
+        const st = sendSelOf();
+        saveSendSel({ books: sendBookNamesCache.slice(), focus: st.focus });
+        log('发送数据：已选上全部 ' + sendBookNamesCache.length + ' 本世界书');
+        loadSendSource();
+    });
+    tab.querySelector('[data-dna="sendBookNone"]').addEventListener('click', () => {
+        saveSendSel({ books: [], focus: '', entries: [] });
         loadSendSource();
     });
     tab.querySelector('[data-dna="sendBookFollow"]').addEventListener('click', () => {
-        saveSendSel({ book: '', entries: [] });
+        saveSendSel({ books: [], focus: '', entries: [] });
         log('发送数据：世界书已回到跟随角色卡');
         toast('已回到跟随角色卡的主世界书');
         loadSendSource();
@@ -13710,7 +14171,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.2.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13906,6 +14367,17 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.0',
+        date: '2026-12-06',
+        changes: [
+            '新增：同人资料库不再用插件自带的压缩包，「重载内置库」改成按清单从远程资料库分片下载（角色 20 万 / 服装 5.8 万 / 作品 8439），下载过程有进度条',
+            '新增：同人资料库加「作品」「服装」两个栏位——点「作品」看资料库里全部作品的目录，点「服装」看全部服装；两边都能搜索、分页，点作品直接跳到它的角色，点服装弹出完整记录',
+            '删掉：data/ranobe_categories.zip（10.7 MB）和 lib/jszip.min.js，插件体积小了三分之一，点重载也不会再整包解压卡半天',
+            '新增：「发送数据」的世界书改成可多选（勾几本就并着读），选中书的条目全部合并列在下面',
+            '新增：点某本书的书名就只筛这本书的条目，再点一次回到全部（勾选仍按角色卡 / 存档分开存）'
+        ]
+    },
     {
         version: '3.2.4',
         date: '2026-12-05',
@@ -14114,7 +14586,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.2.4';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

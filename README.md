@@ -9,7 +9,7 @@
 |---|---|---|
 | 智绘姬更新 | 每次官方发版都要重新打融合补丁 | **零跟随成本**，智绘姬随便更新 |
 | 对智绘姬配置 | 会写 `llm_profiles` / `test_context_profiles` / 世界书 | **只读，一个字都不改** |
-| 依赖融合私货 | 靠 `__stChatu8Vertex`、`window.JSZip` | 自带 Vertex 协议、`lib/jszip.min.js` |
+| 依赖融合私货 | 靠 `__stChatu8Vertex`、`window.JSZip` | 自带 Vertex 协议「只读融合版配置」 |
 | 没装智绘姬 | 用不了 | 走独立弹窗，照样建档 |
 | 数据 | `extension_settings['st-chatu8-dna']` + IndexedDB `st-chatu8-dna-builtin` | **同一套键名，原地继承** |
 
@@ -54,9 +54,8 @@ st-chatu8-dna/
 ├─ index.js                 入口：防重入 + 加载 dna.js + 扩展菜单按钮
 ├─ dna.js                   档案库主体（记录 / AI 请求 / 面板 / 形态逻辑）
 ├─ dna.css                  档案库样式（含独立模式兜底变量与开关样式）
-├─ lib/jszip.min.js         同人库解压用（页面没有 JSZip 时自动加载）
 ├─ presets/                 三套内置上下文预设
-├─ data/ranobe_categories.zip  同人资料库数据
+│  （同人资料库不再自带数据包：点「重载内置库」时按清单从远程资料库分片下载）
 └─ 角色DNA使用说明书.md
 ```
 

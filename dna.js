@@ -351,6 +351,15 @@ function loadSettings() {
             sel: strs(o.sel),
             req: typeof o.req === 'string' ? o.req : '',
             q: typeof o.q === 'string' ? o.q : '',
+            /* 下面这几个是界面状态。以前白名单里没有它们，一刷新「作品 / 服装」栏位、
+               选中的分类、翻到第几页就全退回默认了（分类筛选看着像没生效）。 */
+            ip: typeof o.ip === 'string' ? o.ip : '',
+            ipPage: (parseInt(o.ipPage, 10) >= 1) ? parseInt(o.ipPage, 10) : 1,
+            page: (parseInt(o.page, 10) >= 1) ? parseInt(o.page, 10) : 1,
+            view: (o.view === 'work' || o.view === 'outfit') ? o.view : 'cat',
+            ipAlt: typeof o.ipAlt === 'string' ? o.ipAlt : '',
+            cameFrom: (o.cameFrom === 'work' || o.cameFrom === 'outfit') ? o.cameFrom : '',
+            ipName: (o.ipName && typeof o.ipName === 'object' && !Array.isArray(o.ipName)) ? Object.assign({}, o.ipName) : {},
             wiped: o.wiped === true
         };
         if (withVer) rec.v = typeof o.v === 'string' ? o.v : '';
@@ -4020,11 +4029,55 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
 
+const LIB_CRUMB_CSS = String.raw`
+/* 路径导航（分类 ▸ 作品 ▸ 角色） */
+#st-chatu8-settings #dna-tab .dna-lib-crumb{
+    display:flex;
+    align-items:center;
+    gap:7px;
+    flex-wrap:wrap;
+    margin:0 0 10px;
+    min-height:26px;
+    font-size:.8rem
+}
+#st-chatu8-settings #dna-tab .dna-lib-crumb:empty{display:none}
+#st-chatu8-settings #dna-tab .dna-crumb-back{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    border:0;
+    padding:5px 11px;
+    border-radius:999px;
+    background:rgba(74,144,226,.16);
+    color:inherit;
+    font-size:.78rem;
+    cursor:pointer;
+    transition:background-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-crumb-back:hover{background:rgba(74,144,226,.3)}
+#st-chatu8-settings #dna-tab .dna-crumb-back i{font-size:.7rem}
+#st-chatu8-settings #dna-tab .dna-crumb-cur{
+    display:inline-flex;
+    align-items:baseline;
+    gap:6px;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-weight:600
+}
+#st-chatu8-settings #dna-tab .dna-crumb-n{
+    font-size:.72rem;
+    font-weight:400;
+    opacity:.55
+}
+#st-chatu8-settings #dna-tab .dna-crumb-sep{opacity:.3;font-size:.8rem}
+`;
 const SEND_CROW_CSS = String.raw`
 /* 发送数据的勾选行：32px 一行，自绘方框 + 选中左侧色条 + 胶囊标签，
    跟档案库别处的圆角卡片风格一致，但比通用条目行矮一半 */
@@ -7865,10 +7918,53 @@ function libViewOf(scope) {
     return (v === 'work' || v === 'outfit') ? v : 'cat';
 }
 
+/* 路径导航：分类 ▸ 作品 ▸ 角色 三层里现在站在哪一层，以及「退回上一层」。
+   从作品列表点进角色页时 cameFrom 记着是哪个栏位进来的，靠它显示返回按钮。 */
+function renderLibCrumb(tag) {
+    const scope = libScopeOf(tag);
+    const el = libEl(tag, 'Crumb');
+    if (!el) return;
+    if (scope !== 'ranobe') { el.style.display = 'none'; el.innerHTML = ''; return; }
+    const st = libState(scope);
+    const view = libViewOf(scope);
+    const parts = [];
+    const sep = '<span class="dna-crumb-sep">›</span>';
+    if (view === 'work' || view === 'outfit') {
+        const isWork = (view === 'work');
+        const unit = isWork ? '个作品' : '套服装';
+        if (st.ipAlt) {
+            const catN = (ranobeAltCats(view).find((c) => c.name === st.ipAlt) || {}).n || 0;
+            parts.push('<button type="button" class="dna-crumb-back" data-crumb="cats">'
+                + '<i class="fa-solid fa-chevron-left"></i>全部分类</button>');
+            parts.push('<span class="dna-crumb-cur">' + esc(st.ipAlt)
+                + '<span class="dna-crumb-n">' + (catN ? (catN + ' ' + unit) : unit) + '</span></span>');
+        } else {
+            parts.push('<span class="dna-crumb-cur">全部分类'
+                + '<span class="dna-crumb-n">共 ' + (isWork ? RANOBE_WORK_LIST.length : RANOBE_OUTFITS.length) + ' ' + unit + '</span></span>');
+        }
+    } else if (String(st.ip || '').trim()) {
+        const from = String(st.cameFrom || '');
+        if (from === 'work' || from === 'outfit') {
+            parts.push('<button type="button" class="dna-crumb-back" data-crumb="works">'
+                + '<i class="fa-solid fa-chevron-left"></i>返回' + (from === 'work' ? '作品' : '服装') + '列表</button>');
+        }
+        parts.push('<span class="dna-crumb-cur">' + esc(ipLabel(st.ip, scope))
+            + '<span class="dna-crumb-n">这个作品下的角色</span></span>');
+    } else {
+        parts.push('<span class="dna-crumb-cur">全部作品'
+            + '<span class="dna-crumb-n">按分类看角色</span></span>');
+    }
+    el.innerHTML = parts.join(sep);
+    el.style.display = '';
+}
+
 /* 点作品 → 切回分类视图并选中这个作品，直接看它下面有哪些角色 */
 async function libGotoWork(tag, wtag) {
     const scope = libScopeOf(tag);
     const st = libState(scope);
+    /* 记下是从哪个栏位点进来的，角色页的「返回」靠它 */
+    const from = libViewOf(scope);
+    st.cameFrom = (from === 'work' || from === 'outfit') ? from : '';
     st.view = 'cat';
     if (String(wtag || '').trim()) st.ip = String(wtag).trim();
     st.q = '';
@@ -7876,7 +7972,6 @@ async function libGotoWork(tag, wtag) {
     st.page = 1;
     saveSettings(true);
     await renderLib(tag);
-    toast('已切到这个作品的角色');
 }
 
 /* 服装详情弹窗：资料库里这套服装的完整记录 */
@@ -7965,6 +8060,7 @@ async function renderLibAlt(tag, view) {
         listBox.innerHTML = '<div class="dna-empty">还没下载资料库目录：点「分类操作 → 重载内置库」，'
             + '会从远程资料库按清单下载（带进度条）。</div>';
         if (pagerBox) pagerBox.innerHTML = '';
+        renderLibCrumb(tag);
         return;
     }
     if (!hit.length) {
@@ -8004,6 +8100,7 @@ async function renderLibAlt(tag, view) {
         });
     }).join('');
     if (pagerBox) pagerBox.innerHTML = pages > 1 ? libPagerHtml(page, pages, hit.length) : '';
+    renderLibCrumb(tag);
 }
 
 async function renderLib(tag) {
@@ -8102,6 +8199,7 @@ async function renderLib(tag) {
     }).join('');
     /* 翻页条写到列表外面的常驻容器里：列表是滚动区，写进去要滚到底才看得见 */
     if (pagerBox) pagerBox.innerHTML = pages > 1 ? libPagerHtml(page, pages, sorted.length) : '';
+    renderLibCrumb(tag);
 }
 
 function libPicked(tag) {
@@ -9355,6 +9453,7 @@ function libPanelHtml(tag, cfg) {
             + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'outfit' ? ' active' : '') + '" data-dna="ranobeView" data-view="outfit"><i class="fa-solid fa-shirt"></i> 服装</button>'
             + '</div>'
             + '<div class="dna-hint dna-ranobe-progress" data-dna="ranobeProgress" style="display:none"></div>') : '')
+        + (C.ipFilter ? ('<div class="dna-lib-crumb" ' + d('Crumb') + '></div>') : '')
         /* 搜索 + 分类这两块包一层：电脑版里并排成两列，手机版还是各自一整行 */
         + '<div class="dna-lib-filters">'
         + '<div class="st-chatu8-field"><label>搜索</label>'
@@ -10148,7 +10247,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.2</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.3</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11936,7 +12035,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.2';
+const DNA_VERSION = '3.3.3';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12427,6 +12526,8 @@ function bindPanel() {
                 /* 再点一次已激活的页签 = 取消，退回默认的分类页 */
                 const want = (st.view === v) ? 'cat' : v;
                 st.view = (want === 'work' || want === 'outfit') ? want : 'cat';
+                /* 手动切栏位时不算「从作品列表进来的」，返回按钮就不该露出来 */
+                st.cameFrom = '';
                 st.page = 1;
                 saveSettings(true);
                 renderLib(tag).catch(() => { /* 忽略 */ });
@@ -12451,6 +12552,24 @@ function bindPanel() {
             if (libScopeOf(tag) === 'ranobe' && libViewOf('ranobe') !== 'cat') st2.ipAlt = v;
             else st2.ip = v;
             st2.page = 1;
+            saveSettings(true);
+            renderLib(tag).catch(() => { /* 忽略 */ });
+        });
+        /* 路径导航上的「返回上一层」 */
+        one('Crumb', 'click', (e) => {
+            const b = e.target && e.target.closest ? e.target.closest('[data-crumb]') : null;
+            if (!b) return;
+            const what = b.getAttribute('data-crumb');
+            const st2 = libState(libScopeOf(tag));
+            if (what === 'cats') {
+                st2.ipAlt = '';
+                st2.page = 1;
+            } else if (what === 'works') {
+                st2.view = (st2.cameFrom === 'outfit') ? 'outfit' : 'work';
+                st2.cameFrom = '';
+                st2.ip = '';
+                st2.page = 1;
+            } else return;
             saveSettings(true);
             renderLib(tag).catch(() => { /* 忽略 */ });
         });
@@ -14333,7 +14452,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14529,6 +14648,16 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.3',
+        date: '2026-12-06',
+        changes: [
+            '修复：「作品」/「服装」栏位和选中的分类一刷新就没了（重载设置时「栏位、选中的分类、翻到第几页」这几个界面状态被丢掉，于是退回了分类视图、下拉里也空着）。现在这些状态会正常存回来',
+            '新增：库头上加了一行路径导航，随时看得见自己在「全部分类 ▸ 视觉小说 / Galgame（796 个作品）▸ 千恋＊万花（36 个角色）」的哪一层',
+            '新增：从作品列表点进角色页后，顶部有「返回作品列表」按钮，回到原来那个分类下继续挑；在作品 / 服装视图里选了分类，也有「全部分类」按钮一键退回',
+            '修复：分类改名（分类操作里的重命名）以前也不会存回来，一起修了'
+        ]
+    },
     {
         version: '3.3.2',
         date: '2026-12-06',
@@ -14767,7 +14896,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.2';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.3';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

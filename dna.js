@@ -6860,14 +6860,19 @@ async function onTestAssemble() {
         setTestField('testCleaned', cleaned);
         const origins = cardOrigins();
         const olds = pickOldRecords(cleaned, OLD_RECORD_BUDGET);
-        const prompt = buildRecordPrompt(cleaned, { origins, olds });
+        /* 跟真发出去的那次保持完全一致：也要带上「发送数据」勾选的世界书条目 */
+        const wb = await currentSendWb();
+        const prompt = buildRecordPrompt(cleaned, { origins, olds, wb });
         setTestField('testPrompt', previewPayload(prompt));
         const msgs = normalizeMessages(prompt);
         const usePreset = presetEnabledOf() && presetEntries().length > 0;
         const from = usePreset ? ('预设「' + activePresetName() + '」') : '插件内置 batchPrompt';
-        testHint('组装完成：' + msgs.length + ' 条 / ' + promptChars(prompt) + ' 字（没发请求、不花钱）');
+        testHint('组装完成：' + msgs.length + ' 条 / ' + promptChars(prompt) + ' 字'
+            + (wb ? ('，含【世界书数据】' + wb.length + ' 字') : '，没勾世界书条目')
+            + '（没发请求、不花钱）');
         log('只组装：正文 ' + src.text.length + ' → ' + cleaned.length + ' 字 · ' + from
-            + ' · ' + msgs.length + ' 条 / ' + promptChars(prompt) + ' 字（没发请求）');
+            + ' · ' + msgs.length + ' 条 / ' + promptChars(prompt) + ' 字'
+            + (wb ? (' · 世界书数据 ' + wb.length + ' 字') : ' · 无世界书数据') + '（没发请求）');
         openPromptPreview('只组装 · 档案库', prompt,
             '正文来源：' + src.from + ' · ' + from + ' · ' + msgs.length + ' 条消息 / '
             + promptChars(prompt) + ' 字（不发请求、不花钱）');
@@ -6920,14 +6925,16 @@ async function onTestLLM() {
         setTestField('testCleaned', cleaned);
         const origins = cardOrigins();
         const olds = pickOldRecords(cleaned, OLD_RECORD_BUDGET);
-        const prompt = buildRecordPrompt(cleaned, { origins, olds });
+        /* 测试请求也要带上「发送数据」勾选的世界书条目，否则测出来的结果跟真实记录不一致 */
+        const wb = await currentSendWb();
+        const prompt = buildRecordPrompt(cleaned, { origins, olds, wb });
         setTestField('testPrompt', previewPayload(prompt));
         const api = resolveApi();
         testHint('正在用 ' + api.source + ' · ' + api.model + ' 请求…');
         liveBegin('lib', '测试请求');
         let reply;
         try {
-            reply = await callSafe(prompt, buildRecordPrompt(clipText(cleaned, 400), { origins, olds }),
+            reply = await callSafe(prompt, buildRecordPrompt(clipText(cleaned, 400), { origins, olds, wb }),
                 undefined, undefined, S.replyMaxTokens, libDeltaCb());
             liveEnd('lib', reply);
         } catch (e) {
@@ -7289,13 +7296,9 @@ async function runScan(opts) {
         }
 
         /* 「发送数据」页签勾选的世界书条目：作为【世界书数据】接在【剧情正文】后面。
-           自动记录可能在用户没打开过这一页时触发（缓存是空的），所以先按需读一次，
+           自动记录可能在用户没打开过这一页时触发（缓存是空的），currentSendWb 会按需读一次，
            否则勾选的内容会被静默丢掉。 */
-        let wb = '';
-        if ((S.sendEntries || []).length) {
-            await ensureSendEntries();
-            wb = sendWorldDataText();
-        }
+        const wb = await currentSendWb();
         if (wb) log('带上「发送数据」勾选的世界书条目 ' + (S.sendEntries || []).length + ' 条 / ' + wb.length + ' 字');
         else if ((S.sendEntries || []).length) log('「发送数据」勾了条目，但这次没读到内容（世界书可能被删了或改了名）', 'error');
 
@@ -9614,7 +9617,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.2.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.2.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10592,6 +10595,14 @@ async function ensureSendEntries() {
     }
 }
 
+/* 组装提示词前统一取一次「发送数据」勾选的内容：
+   自动记录、只组装、测试请求三条路必须拿到同一份，否则预览和真发出去的对不上。 */
+async function currentSendWb() {
+    if (!(S.sendEntries || []).length) return '';
+    await ensureSendEntries();
+    return sendWorldDataText();
+}
+
 /* 勾选的条目正文，拼成一段交给模型看的资料。没勾就返回空串（提示词里不会出现这一段）。 */
 function sendWorldDataText() {
     const picked = new Set(S.sendEntries || []);
@@ -11223,7 +11234,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.2.0';
+const DNA_VERSION = '3.2.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13542,7 +13553,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.2.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.2.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -13739,6 +13750,14 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
+        version: '3.2.1',
+        date: '2026-12-05',
+        changes: [
+            '修复：「自动生成 → 只组装（不请求）」和「跑正则 + 发测试请求」这两条测试路径没带上「发送数据」勾选的世界书条目，预览里看不到【世界书数据】',
+            '优化：自动记录 / 只组装 / 测试请求现在统一走同一个取值函数，预览看到的就是真发出去的内容'
+        ]
+    },
+    {
         version: '3.2.0',
         date: '2026-12-05',
         changes: [
@@ -13911,7 +13930,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.2.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.2.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

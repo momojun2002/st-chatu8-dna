@@ -4020,3 +4020,12 @@ dialog.dna-modal-mask::backdrop {
     opacity:.55
 }
 #st-chatu8-settings #dna-tab .dna-crumb-sep{opacity:.3;font-size:.8rem}
+/* 主返回按钮（角色页回作品列表）：实心，绝对不会看漏 */
+#st-chatu8-settings #dna-tab .dna-crumb-back-main{
+    background:rgba(74,144,226,.92);
+    color:#fff;
+    font-weight:600;
+    padding:6px 14px;
+    box-shadow:0 1px 7px rgba(74,144,226,.4)
+}
+#st-chatu8-settings #dna-tab .dna-crumb-back-main:hover{background:rgba(74,144,226,1)}

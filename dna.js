@@ -4033,7 +4033,7 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
@@ -4081,6 +4081,17 @@ const LIB_CRUMB_CSS = String.raw`
     opacity:.55
 }
 #st-chatu8-settings #dna-tab .dna-crumb-sep{opacity:.3;font-size:.8rem}
+`;
+const LIB_CRUMB_MAIN_CSS = String.raw`
+/* 主返回按钮（角色页回作品列表）：实心，绝对不会看漏 */
+#st-chatu8-settings #dna-tab .dna-crumb-back-main{
+    background:rgba(74,144,226,.92);
+    color:#fff;
+    font-weight:600;
+    padding:6px 14px;
+    box-shadow:0 1px 7px rgba(74,144,226,.4)
+}
+#st-chatu8-settings #dna-tab .dna-crumb-back-main:hover{background:rgba(74,144,226,1)}
 `;
 const SEND_CROW_CSS = String.raw`
 /* 发送数据的勾选行：32px 一行，自绘方框 + 选中左侧色条 + 胶囊标签，
@@ -7947,11 +7958,11 @@ function renderLibCrumb(tag) {
                 + '<span class="dna-crumb-n">共 ' + (isWork ? RANOBE_WORK_LIST.length : RANOBE_OUTFITS.length) + ' ' + unit + '</span></span>');
         }
     } else if (String(st.ip || '').trim()) {
-        const from = String(st.cameFrom || '');
-        if (from === 'work' || from === 'outfit') {
-            parts.push('<button type="button" class="dna-crumb-back" data-crumb="works">'
-                + '<i class="fa-solid fa-chevron-left"></i>返回' + (from === 'work' ? '作品' : '服装') + '列表</button>');
-        }
+        /* 只要列表被某个作品收窄过，就一定给一个回作品列表的入口 ——
+           以前只在「从作品列表点进来」时给，别处进来的（下拉直接选作品）就没有路了 */
+        const from = (String(st.cameFrom || '') === 'outfit') ? 'outfit' : 'work';
+        parts.push('<button type="button" class="dna-crumb-back dna-crumb-back-main" data-crumb="works">'
+            + '<i class="fa-solid fa-chevron-left"></i>返回' + (from === 'work' ? '作品' : '服装') + '列表</button>');
         const loaded = (LIB_CACHE[scope] || []).length;
         parts.push('<span class="dna-crumb-cur">' + esc(ipLabel(st.ip, scope))
             + '<span class="dna-crumb-n">' + (loaded ? '这个作品下的角色' : '角色库还没载入') + '</span></span>');
@@ -8027,6 +8038,15 @@ function ranobeAltCats(view) {
     return list;
 }
 
+/* 按当前栏位重画一次：作品 / 服装视图直接走 renderLibAlt，
+   别绕 renderLib —— 绕一趟万一视图判断出岔子，翻页会掉进角色列表 */
+function libRepaint(tag) {
+    const scope = libScopeOf(tag);
+    const view = libViewOf(scope);
+    if (view !== 'cat') return renderLibAlt(tag, view);
+    return renderLib(tag);
+}
+
 /* 作品 / 服装这两个视图的渲染：按搜索词 + 分类过滤 + 分页 */
 async function renderLibAlt(tag, view) {
     const st = libState(libScopeOf(tag));
@@ -8049,7 +8069,14 @@ async function renderLibAlt(tag, view) {
         /* 用 selectedIndex 定位，不用字符串匹配：赋一个不存在的 value 会把
            selectedIndex 打成 -1，格子里就一片空白（而且会一直空下去） */
         const idx = st.ipAlt ? cats.findIndex((c) => c.name === st.ipAlt) : -1;
-        ipSel.selectedIndex = (idx >= 0) ? (idx + 1) : 0;
+        const at = (idx >= 0) ? (idx + 1) : 0;
+        ipSel.selectedIndex = at;
+        /* 有些 WebView 在 innerHTML 重建 option 之后，光设 selectedIndex 视觉上不跟着走，
+           再显式把那个 option 标成 selected 一次 */
+        try {
+            const o = ipSel.options && ipSel.options[at];
+            if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
+        } catch (err) { /* 忽略 */ }
         if (idx < 0 && st.ipAlt) st.ipAlt = '';
     }
     let hit = !q ? src : src.filter((x) => {
@@ -8127,7 +8154,7 @@ async function renderLib(tag) {
        也要留得住「返回作品列表」，不然点进空页面就退不回去了 */
     renderLibCrumb(tag);
     /* 作品 / 服装这两个栏位只看远程资料库的目录，不需要等 20 万条角色载完 */
-    if (scope === 'ranobe' && libViewOf(scope) !== 'cat') {
+    if (libViewOf(scope) !== 'cat') {
         await renderLibAlt(tag, libViewOf(scope));
         return;
     }
@@ -10262,7 +10289,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.4</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.6</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12050,7 +12077,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.4';
+const DNA_VERSION = '3.3.6';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12545,7 +12572,7 @@ function bindPanel() {
                 st.cameFrom = '';
                 st.page = 1;
                 saveSettings(true);
-                renderLib(tag).catch(() => { /* 忽略 */ });
+                libRepaint(tag).catch(() => { /* 忽略 */ });
             });
         });
         one('BuiltinExport', 'click', () => onBuiltinExport(tag));
@@ -12560,16 +12587,30 @@ function bindPanel() {
             onIpImport(tag, f);
             try { e.target.value = ''; } catch (err) { /* 忽略 */ }
         });
-        one('Ip', 'change', (e) => {
+        /* 下拉改选：commit 一次。change / input 都挂上（个别 WebView 的原生下拉只发其中一个），
+           名字优先从选中项的下标反查 —— 有些环境里 e.target.value 会和 option 对不上，
+           反查一遍最稳。 */
+        const onIpPick = (e) => {
             const st2 = libState(libScopeOf(tag));
-            const v = String((e.target && e.target.value) || '');
+            const sel = libEl(tag, 'Ip');
+            let v = String((e && e.target && e.target.value) || '');
+            try {
+                const at = (sel && typeof sel.selectedIndex === 'number') ? sel.selectedIndex : -1;
+                const o = (at >= 0 && sel.options) ? sel.options[at] : null;
+                if (o) v = String(o.value == null ? '' : o.value);
+            } catch (err) { /* 忽略 */ }
             /* 作品 / 服装视图筛的是「分类名」，分类视图筛的是「作品 tag」，各存各的 */
-            if (libScopeOf(tag) === 'ranobe' && libViewOf('ranobe') !== 'cat') st2.ipAlt = v;
+            const inAlt = (libScopeOf(tag) === 'ranobe') && (libViewOf(libScopeOf(tag)) !== 'cat');
+            if (inAlt) st2.ipAlt = v;
             else st2.ip = v;
             st2.page = 1;
             saveSettings(true);
-            renderLib(tag).catch(() => { /* 忽略 */ });
-        });
+            /* 选完给一句回执：下拉本身在个别 WebView 上会不跟着走，这行字保证看得见到底筛了什么 */
+            toast(inAlt ? ('分类筛选：' + (v || '全部分类')) : ('作品：' + (ipLabel(v, libScopeOf(tag)) || '全部')));
+            libRepaint(tag).catch(() => { /* 忽略 */ });
+        };
+        one('Ip', 'change', onIpPick);
+        one('Ip', 'input', onIpPick);
         /* 路径导航上的「返回上一层」 */
         one('Crumb', 'click', (e) => {
             const b = e.target && e.target.closest ? e.target.closest('[data-crumb]') : null;
@@ -12641,7 +12682,7 @@ function bindPanel() {
                     const n = parseInt(pg.getAttribute('data-libpage'), 10);
                     if (n >= 1 && n !== st2.page) {
                         st2.page = n;
-                        renderLib(tag).catch(() => { /* 忽略 */ });
+                        libRepaint(tag).catch(() => { /* 忽略 */ });
                         const lb = libEl(tag, 'List');
                         if (lb && lb.scrollIntoView) { try { lb.scrollIntoView({ block: 'nearest' }); } catch (err) { /* 忽略 */ } }
                     }
@@ -12693,7 +12734,7 @@ function bindPanel() {
                 const n = parseInt(pg.getAttribute('data-libpage'), 10);
                 if (n >= 1 && n !== st2.page) {
                     st2.page = n;
-                    renderLib(tag).catch(() => { /* 忽略 */ });
+                    libRepaint(tag).catch(() => { /* 忽略 */ });
                 }
             });
         }
@@ -14467,7 +14508,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14663,6 +14704,23 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.6',
+        date: '2026-12-06',
+        changes: [
+            '修复：「返回作品列表」按钮出不来。以前只认得「从作品列表点进来」这一种进入方式，从分类下拉里直接选作品进来的就没有退路。现在只要列表被某个作品收窄过，顶部就一定有一个实心蓝色的「返回作品列表」按钮',
+            '按钮加粗加底色，一眼能看见（以前是个浅底色小按钮，容易当成普通文字略过去）'
+        ]
+    },
+    {
+        version: '3.3.5',
+        date: '2026-12-06',
+        changes: [
+            '修复：作品列表翻到第 2 页会变成角色条目。翻页原来要绕一道 renderLib 去判断当前是哪个栏位，绕的时候一旦判断出岔子就掉进角色列表了。现在翻页 / 换分类 / 点页签统一走一个新入口，直接按栏位分派，不再绕',
+            '修复：作品 / 服装视图里选完分类不生效（下拉跳回「全部分类」）。下拉改选同时监听 change 和 input，接到的名字改为从选中项下标反查，并且选中项改用「下标 + option.selected + selected 属性」三重设置，不再只依赖字符串比对',
+            '新增：选完分类会弹一句回执（「分类筛选：视觉小说 / Galgame」或「作品：千恋＊万花」），下拉万一不跟着走也能一眼看出到底筛了什么'
+        ]
+    },
     {
         version: '3.3.4',
         date: '2026-12-06',
@@ -14920,7 +14978,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.4';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.6';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

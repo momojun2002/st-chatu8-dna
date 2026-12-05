@@ -3233,10 +3233,10 @@ async function loadRanobeFromRemote() {
     builtinStorePutZip({ ts: Date.now(), name: RANOBE_BUILTIN.name, ver: RANOBE_META_VER, works, chars, outfits, workList }).then(() => {
         delete RANOBE_CACHE_TRIED.zip;
         delete RANOBE_CACHE_TRIED.remote;
-        ranobeProgress({ stage: 'done', text: '已缓存到本地，下次进游戏直接用' });
+        ranobeProgress({ stage: 'done', text: '已缓存到本地' });
         log('内置同人资料库已缓存到本地（' + chars.length + ' 条角色 / ' + outfits.length + ' 套服装）');
     }).catch((e) => {
-        ranobeProgress({ stage: 'done', text: '已载入，但缓存失败（下次还得点重载内置库）' });
+        ranobeProgress({ stage: 'done', text: '已载入（缓存失败）' });
         log('内置同人资料库缓存失败（不影响这次使用）：' + (e && e.message ? e.message : e), 'error');
     });
     return RANOBE_BUILTIN;
@@ -4018,11 +4018,25 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
 
+const SEND_CROW_CSS = String.raw`
+/* 发送数据的勾选行：一行 30px（参考智绘姬那边的列表尺寸），书几十本、条目几百条也不用滚半天 */
+#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendBookList"],
+#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendEntryList"]{padding:4px;max-height:300px}
+#st-chatu8-settings #dna-tab .dna-crow{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:6px;cursor:pointer;font-size:.8rem;line-height:1}
+#st-chatu8-settings #dna-tab .dna-crow+.dna-crow{margin-top:1px}
+#st-chatu8-settings #dna-tab .dna-crow:hover{background:rgba(128,128,128,.12)}
+#st-chatu8-settings #dna-tab .dna-crow.is-on{background:rgba(74,144,226,.1)}
+#st-chatu8-settings #dna-tab .dna-crow.is-focus{background:rgba(74,144,226,.18);box-shadow:inset 2px 0 0 var(--st-chatu8-accent-primary,#4a90e2)}
+#st-chatu8-settings #dna-tab .dna-crow-cb{flex:0 0 auto;width:15px;height:15px;margin:0;padding:0;cursor:pointer;accent-color:var(--st-chatu8-accent-primary,#4a90e2)}
+#st-chatu8-settings #dna-tab .dna-crow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st-chatu8-settings #dna-tab .dna-crow-meta{flex:0 0 auto;font-size:.72rem;opacity:.55}
+#st-chatu8-settings #dna-tab .dna-crow-tag{flex:0 0 auto;font-size:.72rem;opacity:.6;margin-left:2px}
+`;
 const RANOBE_VIEW_CSS = String.raw`
 /* 同人库三个栏位：分类（角色）/ 作品 / 服装 */
 #st-chatu8-settings #dna-tab .dna-view-tabs{display:flex;gap:6px;margin:0 0 8px}
@@ -9188,7 +9202,6 @@ function libPanelHtml(tag, cfg) {
         + '</div>'
         /* 同人库的三个栏位：分类（角色）/ 作品 / 服装。点哪个，下面列表就列哪类数据 */
         + (C.ipFilter ? ('<div class="dna-view-tabs" data-dna="ranobeViewTabs">'
-            + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'cat' ? ' active' : '') + '" data-dna="ranobeView" data-view="cat"><i class="fa-solid fa-layer-group"></i> 分类</button>'
             + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'work' ? ' active' : '') + '" data-dna="ranobeView" data-view="work"><i class="fa-solid fa-masks-theater"></i> 作品</button>'
             + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'outfit' ? ' active' : '') + '" data-dna="ranobeView" data-view="outfit"><i class="fa-solid fa-shirt"></i> 服装</button>'
             + '</div>'
@@ -9990,7 +10003,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11141,6 +11154,19 @@ function renderSendBookHint() {
     el.textContent = '当前角色卡没绑定主世界书，先用列表里第一本。想读别的就勾上面的书。';
 }
 
+/* 发送数据页的紧凑勾选行（参考智绘姬那边的列表尺寸：一行 30px、15px 方框、0.8rem 字）。
+   比通用条目行矮一半，世界书几十本 / 条目几百条时不用滚半天。 */
+function sendCrowHtml(o) {
+    const x = o || {};
+    const cls = 'dna-crow' + (x.on ? ' is-on' : '') + (x.focus ? ' is-focus' : '');
+    return '<div class="' + cls + '"' + (x.attr ? ' ' + x.attr : '') + '>'
+        + '<input type="checkbox" class="dna-crow-cb"' + (x.on ? ' checked' : '')
+        + (x.cbAttr ? ' ' + x.cbAttr : '') + '>'
+        + '<span class="dna-crow-name" title="' + esc(x.title || '') + '">' + (x.nameHtml || '') + '</span>'
+        + (x.meta ? '<span class="dna-crow-meta">' + esc(x.meta) + '</span>' : '')
+        + '</div>';
+}
+
 /* 世界书多选列表：每行一本，勾上就并着读；点书名只筛这本书的条目 */
 let sendBookNamesCache = [];
 /* 跟随角色卡时实际在读的那几本：books 为空时用它显示勾选状态，
@@ -11169,19 +11195,14 @@ function renderSendBookList(names, target) {
         box.innerHTML = '<div class="dna-entries-empty">没有匹配的世界书。</div>';
         return;
     }
-    box.innerHTML = shown.map((n, ord) => dnaEntryRowHtml({
+    box.innerHTML = shown.map((n, ord) => sendCrowHtml({
         on: sel.has(n),
+        focus: st.focus === n,
         cbAttr: 'data-sendbook="' + esc(n) + '"',
-        boxAttr: 'data-sendbookrow="' + esc(n) + '" data-ord="' + ord + '"',
-        badge: (follow && sel.has(n)) ? '跟随' : '',
-        badgeColor: '#0ea5e9',
-        toggleTitle: '读这本世界书（可以多选，选几本就并着读）',
-        title: n,
-        nameHtml: esc(n) + (st.focus === n ? ' <span class="dna-count">只看这本</span>' : ''),
-        meta: '',
-        pvClass: 'st-chatu8-entry-preview',
-        pvTitle: st.focus === n ? '再点一次书名回到全部' : '点一下只看这本书的条目',
-        previewHtml: esc(st.focus === n ? '再点一次书名 / 这一行回到全部' : '点一下只看这本书的条目')
+        attr: 'data-sendbookrow="' + esc(n) + '" data-ord="' + ord + '"',
+        title: n + ('' + (follow && sel.has(n) ? '（跟随角色卡）' : '')) + (st.focus === n ? '（只看这本，再点一次回到全部）' : '（点书名只看这本）'),
+        nameHtml: esc(n) + ((follow && sel.has(n)) ? ' <span class="dna-crow-tag">跟随</span>' : ''),
+        meta: ''
     })).join('');
 }
 
@@ -11201,17 +11222,13 @@ function renderSendEntries() {
         renderSendInfo();
         return;
     }
-    box.innerHTML = list.map((e, ord) => dnaEntryRowHtml({
+    box.innerHTML = list.map((e, ord) => sendCrowHtml({
         on: picked.has(e.key),
-        boxAttr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
-        badge: '世界书',
-        badgeColor: '#a855f7',
-        toggleTitle: '勾上这条，正文会作为【世界书数据】发给自动生成的 LLM',
-        title: e.keywords || e.title,
-        nameHtml: esc(e.title),
-        meta: e.content.length + ' 字',
-        pvTitle: e.keywords || '',
-        previewHtml: esc(e.keywords || '（这条词条没有关键词）')
+        cbAttr: '',
+        attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
+        title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : ''),
+        nameHtml: esc(e.title) + (e.keywords ? ' <span class="dna-crow-tag">' + esc(e.keywords.split('、').slice(0, 2).join('、')) + '</span>' : ''),
+        meta: e.content.length + ' 字'
     })).join('');
     renderSendInfo();
 }
@@ -11774,7 +11791,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.0';
+const DNA_VERSION = '3.3.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12262,8 +12279,9 @@ function bindPanel() {
             b.addEventListener('click', () => {
                 const v = String(b.getAttribute('data-view') || 'cat');
                 const st = libState('ranobe');
-                if (st.view === v) return;
-                st.view = (v === 'work' || v === 'outfit') ? v : 'cat';
+                /* 再点一次已激活的页签 = 取消，退回默认的分类页 */
+                const want = (st.view === v) ? 'cat' : v;
+                st.view = (want === 'work' || want === 'outfit') ? want : 'cat';
                 st.page = 1;
                 saveSettings(true);
                 renderLib(tag).catch(() => { /* 忽略 */ });
@@ -12524,7 +12542,7 @@ function bindPanel() {
     tab.querySelector('[data-dna="sendBookList"]').addEventListener('click', (e) => {
         const row = (e.target && e.target.closest) ? e.target.closest('[data-sendbookrow]') : null;
         if (!row) return;
-        if (e.target.closest('.st-chatu8-entry-toggle')) return;   /* 勾选交给 change */
+        if (e.target && e.target.type === 'checkbox') return;   /* 勾选交给 change，别顺手切筛选 */
         e.preventDefault();
         const book = row.dataset.sendbookrow;
         const st = sendSelOf();
@@ -12565,10 +12583,6 @@ function bindPanel() {
         const row = cb.closest('[data-sendentry]');
         if (!row) return;
         row.classList.toggle('is-on', !!cb.checked);
-        const nmEl = row.querySelector('.dna-entry-name');
-        const pvEl = row.querySelector('.st-chatu8-entry-preview');
-        if (nmEl) nmEl.style.opacity = cb.checked ? '1' : '.45';
-        if (pvEl) pvEl.style.opacity = cb.checked ? '.85' : '.4';
         toggleSendEntry(row.dataset.sendentry, !!cb.checked);
         onTopRows(row.parentNode);
     });
@@ -14171,7 +14185,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14367,6 +14381,15 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.1',
+        date: '2026-12-06',
+        changes: [
+            '修改：同人资料库的「分类」小页签去掉了（页签只留作品 / 服装），进同人库默认还是角色分类页，再点一次已激活的页签就退回分类页',
+            '修改：「已缓存到本地，下次进游戏直接用」缩成「已缓存到本地」',
+            '修改：「发送数据」的世界书列表和条目列表改成紧凑单行（30px 高，参照智绘姬那边的列表尺寸），「点一下只看这本书的条目」那行提示去掉了'
+        ]
+    },
     {
         version: '3.3.0',
         date: '2026-12-06',
@@ -14586,7 +14609,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

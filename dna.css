@@ -3849,3 +3849,15 @@ dialog.dna-modal-mask::backdrop {
 #st-chatu8-settings #dna-tab .dna-progress-bar{height:6px;border-radius:999px;background:var(--st-chatu8-border-color,rgba(128,128,128,.25));overflow:hidden}
 #st-chatu8-settings #dna-tab .dna-progress-bar>i{display:block;height:100%;border-radius:999px;background:var(--st-chatu8-accent-primary,#4a90e2);transition:width .25s}
 #st-chatu8-settings #dna-tab .dna-progress-text{margin-top:4px;font-size:.78rem;opacity:.75;word-break:break-all}
+/* 发送数据的勾选行：一行 30px（参考智绘姬那边的列表尺寸），书几十本、条目几百条也不用滚半天 */
+#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendBookList"],
+#st-chatu8-settings #dna-tab .dna-entries[data-dna="sendEntryList"]{padding:4px;max-height:300px}
+#st-chatu8-settings #dna-tab .dna-crow{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:6px;cursor:pointer;font-size:.8rem;line-height:1}
+#st-chatu8-settings #dna-tab .dna-crow+.dna-crow{margin-top:1px}
+#st-chatu8-settings #dna-tab .dna-crow:hover{background:rgba(128,128,128,.12)}
+#st-chatu8-settings #dna-tab .dna-crow.is-on{background:rgba(74,144,226,.1)}
+#st-chatu8-settings #dna-tab .dna-crow.is-focus{background:rgba(74,144,226,.18);box-shadow:inset 2px 0 0 var(--st-chatu8-accent-primary,#4a90e2)}
+#st-chatu8-settings #dna-tab .dna-crow-cb{flex:0 0 auto;width:15px;height:15px;margin:0;padding:0;cursor:pointer;accent-color:var(--st-chatu8-accent-primary,#4a90e2)}
+#st-chatu8-settings #dna-tab .dna-crow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st-chatu8-settings #dna-tab .dna-crow-meta{flex:0 0 auto;font-size:.72rem;opacity:.55}
+#st-chatu8-settings #dna-tab .dna-crow-tag{flex:0 0 auto;font-size:.72rem;opacity:.6;margin-left:2px}

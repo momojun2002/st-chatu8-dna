@@ -360,6 +360,8 @@ function loadSettings() {
             page: (parseInt(o.page, 10) >= 1) ? parseInt(o.page, 10) : 1,
             view: (o.view === 'work' || o.view === 'outfit') ? o.view : 'cat',
             ipAlt: typeof o.ipAlt === 'string' ? o.ipAlt : '',
+            /* 作品内分组（v4.6.0 workTaxonomy）："facetId::组名"，空 = 看这个作品的全部角色 */
+            ipGroup: typeof o.ipGroup === 'string' ? o.ipGroup : '',
             cameFrom: (o.cameFrom === 'work' || o.cameFrom === 'outfit') ? o.cameFrom : '',
             ipName: (o.ipName && typeof o.ipName === 'object' && !Array.isArray(o.ipName)) ? Object.assign({}, o.ipName) : {},
             wiped: o.wiped === true
@@ -2982,6 +2984,9 @@ function ipCounts(all, scope) {
 /* 同步作品下拉的选项；选项没变就不重建，免得把正在点的那一下顶掉 */
 function fillIpSelect(sel, all, curIp, q, hitW, scope, tag) {
     if (!sel) return '';
+    /* 这个下拉此刻代表「分类视图的作品筛选」，不是作品区里的分类筛选。
+       标记写在下拉自己身上，change 时直接读，不再靠全局视图状态去猜。 */
+    try { sel.setAttribute('data-pick', 'cat'); } catch (e) { /* 忽略 */ }
     /* 下拉下面的分类翻页条 + 分页状态（tag 没传就退化成不分页） */
     const pager = tag ? libEl(tag, 'IpPager') : null;
     const st = tag ? libState(scope) : null;
@@ -3044,6 +3049,7 @@ function libState(scope) {
     if (typeof bag.req !== 'string') bag.req = '';
     if (typeof bag.q !== 'string') bag.q = '';
     if (typeof bag.ip !== 'string') bag.ip = '';
+    if (typeof bag.ipGroup !== 'string') bag.ipGroup = '';
     /* ipPage：分类下拉翻到第几页（1 起，每页 500 个分类） */
     if (typeof bag.ipPage !== 'number' || !isFinite(bag.ipPage) || bag.ipPage < 1) bag.ipPage = 1;
     /* page：列表翻到第几页（1 起）。改搜索词 / 换分类时会被重置回第 1 页 */
@@ -3069,6 +3075,12 @@ let RANOBE_LOADING = null;
    清单 + meta（作品表 / 服装分类）+ 角色分片 + 服装分片，一路下来只解 gzip，不再解 zip。
    这几个是模块级变量，不进 S——数据太大，写进设置会把 localStorage 撑爆。 */
 let RANOBE_OUTFITS = [];        // 服装：{ n, a, w, cat, wt, tag, detail, ids, d }
+/* v4.6.0 起资料库多了三层结构（meta.workTaxonomy / outfitTaxonomy / variantNotes）：
+   作品内部的分面分组（原神→国度→蒙德）、服装的两级分类（校服与学园制服→水手服）、
+   角色形态说明（「成年破面本体」…）。同样不进 S。 */
+let RANOBE_WORK_TAXONOMY = {};  // { 作品tag: { facets: [{ id, name, groups: { 组名: [角色tag…] } }] } }
+let RANOBE_OUTFIT_TAXONOMY = [];// [{ id, name, subs: [[子类id, 名字], …] }]
+let RANOBE_VARIANT_NOTES = {};  // { 角色tag: 形态说明 }
 let RANOBE_WORK_LIST = [];      // 作品：[{ tag, name, kind, cat, year, region, parent }]
 let RANOBE_META_VER = '';       // 资料库版本号（manifest.version）
 let RANOBE_PROGRESS = null;     // 下载进度：{ stage, done, total, text, err }
@@ -3176,6 +3188,12 @@ async function loadRanobeFromRemote() {
         ranobeProgress({ stage: 'meta', done: step, text: '正在下载作品 / 服装目录（' + step + ' / ' + totalSteps + '）…' });
         const meta = await fetchJsonMaybeGz(RANOBE_REMOTE_BASE + metaFile);
         const wm = (meta && meta.workMeta && typeof meta.workMeta === 'object') ? meta.workMeta : {};
+        /* v4.6.0 新增的三层结构，老版本资料库没有就落空，不影响其他逻辑 */
+        RANOBE_WORK_TAXONOMY = (meta && meta.workTaxonomy && typeof meta.workTaxonomy === 'object') ? meta.workTaxonomy : {};
+        RANOBE_OUTFIT_TAXONOMY = (meta && meta.outfitTaxonomy && Array.isArray(meta.outfitTaxonomy.cats)) ? meta.outfitTaxonomy.cats : [];
+        RANOBE_VARIANT_NOTES = (meta && meta.variantNotes && typeof meta.variantNotes === 'object') ? meta.variantNotes : {};
+        log('同人库：作品内分组 ' + Object.keys(RANOBE_WORK_TAXONOMY).length + ' 个作品 / 服装分类 '
+            + RANOBE_OUTFIT_TAXONOMY.length + ' 组 / 形态说明 ' + Object.keys(RANOBE_VARIANT_NOTES).length + ' 条');
         for (const tag of Object.keys(wm)) {
             const v = wm[tag];
             if (!Array.isArray(v)) continue;
@@ -3247,7 +3265,10 @@ async function loadRanobeFromRemote() {
     /* 顺手落盘：下次进游戏直接从本地读回来，不用再点「重载内置库」。
        存不进去不算失败（这次照样能用），只是下次还得手点。 */
     ranobeProgress({ stage: 'cache', text: '正在缓存到本地（数据比较大，要等一会儿）…' });
-    builtinStorePutZip({ ts: Date.now(), name: RANOBE_BUILTIN.name, ver: RANOBE_META_VER, works, chars, outfits, workList }).then(() => {
+    builtinStorePutZip({
+        ts: Date.now(), name: RANOBE_BUILTIN.name, ver: RANOBE_META_VER, works, chars, outfits, workList,
+        workTaxonomy: RANOBE_WORK_TAXONOMY, outfitTaxonomy: RANOBE_OUTFIT_TAXONOMY, variantNotes: RANOBE_VARIANT_NOTES
+    }).then(() => {
         delete RANOBE_CACHE_TRIED.zip;
         delete RANOBE_CACHE_TRIED.remote;
         ranobeProgress({ stage: 'done', text: '已缓存到本地' });
@@ -3287,6 +3308,9 @@ async function loadRanobeFromCache() {
         RANOBE_WORKS = (c.works && typeof c.works === 'object') ? c.works : {};
         RANOBE_OUTFITS = Array.isArray(c.outfits) ? c.outfits : [];
         RANOBE_WORK_LIST = Array.isArray(c.workList) ? c.workList : [];
+        RANOBE_WORK_TAXONOMY = (c.workTaxonomy && typeof c.workTaxonomy === 'object') ? c.workTaxonomy : {};
+        RANOBE_OUTFIT_TAXONOMY = Array.isArray(c.outfitTaxonomy) ? c.outfitTaxonomy : [];
+        RANOBE_VARIANT_NOTES = (c.variantNotes && typeof c.variantNotes === 'object') ? c.variantNotes : {};
         RANOBE_META_VER = String(c.ver || '');
         RANOBE_BUILTIN = {
             name: String(c.name || '内置库（本地缓存）'),
@@ -4110,7 +4134,7 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_GROUPS_CSS + LIB_VERTIP_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
@@ -4315,6 +4339,93 @@ const DNA_MODAL_BTN_CSS = String.raw`
     border-color:rgba(74,144,226,1)
 }
 .dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
+`;
+const LIB_GROUPS_CSS = String.raw`
+/* 作品内分组条（v4.6.0 workTaxonomy：原神→国度、海贼王→势力…） */
+#st-chatu8-settings #dna-tab .dna-lib-groups{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    margin:0 0 10px
+}
+#st-chatu8-settings #dna-tab .dna-grp-row{
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    flex-wrap:wrap
+}
+#st-chatu8-settings #dna-tab .dna-grp-title{
+    flex:0 0 auto;
+    font-size:.76rem;
+    font-weight:700;
+    opacity:.6;
+    padding:3px 0
+}
+#st-chatu8-settings #dna-tab .dna-grp-chips{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    min-width:0
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    border:1px solid rgba(128,128,128,.28);
+    background:rgba(128,128,128,.08);
+    color:inherit;
+    border-radius:99px;
+    padding:3px 10px;
+    font-size:.76rem;
+    line-height:1.5;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip:hover{background:rgba(128,128,128,.2)}
+#st-chatu8-settings #dna-tab .dna-grp-chip.is-on{
+    background:rgba(74,144,226,.22);
+    border-color:rgba(74,144,226,.6);
+    font-weight:600
+}
+#st-chatu8-settings #dna-tab .dna-grp-n{
+    font-size:.7rem;
+    opacity:.6;
+    font-weight:400
+}
+`;
+const LIB_VERTIP_CSS = String.raw`
+/* 资料库新版本提示条 */
+#st-chatu8-settings #dna-tab .dna-ver-tip{
+    display:flex;
+    align-items:center;
+    gap:9px;
+    flex-wrap:wrap;
+    margin:0 0 10px;
+    padding:8px 12px;
+    border-radius:9px;
+    background:rgba(74,144,226,.14);
+    border:1px solid rgba(74,144,226,.32);
+    font-size:.8rem;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-vertip-txt{
+    flex:1 1 auto;
+    min-width:0
+}
+#st-chatu8-settings #dna-tab .dna-vertip-txt>i{opacity:.85;margin-right:3px}
+#st-chatu8-settings #dna-tab .dna-vertip-btn{
+    flex:0 0 auto;
+    border:0;
+    border-radius:7px;
+    padding:5px 13px;
+    background:rgba(74,144,226,.9);
+    color:#fff;
+    font-size:.78rem;
+    font-weight:600;
+    cursor:pointer;
+    transition:background-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-vertip-btn:hover{background:rgba(74,144,226,1)}
 `;
 const SEND_CROW_CSS = String.raw`
 /* 发送数据的勾选行：32px 一行，自绘方框 + 选中左侧色条 + 胶囊标签，
@@ -8206,6 +8317,7 @@ async function libGotoWork(tag, wtag) {
     st.cameFrom = (from === 'work' || from === 'outfit') ? from : '';
     st.view = 'cat';
     if (String(wtag || '').trim()) st.ip = String(wtag).trim();
+    st.ipGroup = '';      /* 换了作品，上一个作品的分组不能带过来 */
     st.q = '';
     st.ipPage = 1;
     st.page = 1;
@@ -8261,6 +8373,139 @@ function ranobeAltCats(view) {
     return list;
 }
 
+/* 资料库有没有发新版本：进同人库时静默问一次 manifest（10 分钟最多一次），
+   远端版本和本地不一样就在顶上提一条，让用户自己决定什么时候更新。
+   这里绝不去自动下 17 MB —— 用户可能正在打游戏 / 聊天。 */
+let RANOBE_VER_CHECK = { at: 0, remote: '', busy: false };
+
+async function checkRanobeRemoteVer(force) {
+    const now = Date.now();
+    if (!force && RANOBE_VER_CHECK.at && (now - RANOBE_VER_CHECK.at) < 600000) {
+        renderRanobeVerTip();
+        return RANOBE_VER_CHECK.remote;
+    }
+    if (RANOBE_VER_CHECK.busy) return RANOBE_VER_CHECK.remote;
+    RANOBE_VER_CHECK.busy = true;
+    try {
+        const r = await fetch(RANOBE_MANIFEST_URL + '?t=' + now, { cache: 'no-store' });
+        if (r && r.ok) {
+            const mf = await r.json();
+            RANOBE_VER_CHECK.remote = String((mf && mf.version) || '');
+            RANOBE_VER_CHECK.at = now;
+        }
+    } catch (e) { /* 断网 / 被墙都不算错，静默跳过 */ }
+    RANOBE_VER_CHECK.busy = false;
+    try { renderRanobeVerTip(); } catch (e) { /* 忽略 */ }
+    return RANOBE_VER_CHECK.remote;
+}
+
+function renderRanobeVerTip() {
+    const box = document.querySelector('#dna-tab [data-dna="ranobeVerTip"]');
+    if (!box) return;
+    const remote = String(RANOBE_VER_CHECK.remote || '');
+    const local = String(RANOBE_META_VER || '');
+    if (!remote || !local || remote === local) {
+        if (box.style.display !== 'none') { box.style.display = 'none'; box.innerHTML = ''; }
+        return;
+    }
+    box.innerHTML = '<span class="dna-vertip-txt"><i class="fa-solid fa-arrow-up-from-bracket"></i>'
+        + ' 同人资料库有新版本：' + esc(local) + ' → ' + esc(remote) + '</span>'
+        + '<button type="button" class="dna-vertip-btn" data-vertip-go="1">立即更新</button>';
+    box.style.display = '';
+}
+
+/* 服装的两级分类（v4.6.0 outfitTaxonomy）：一级分类名下挂子类，
+   子类 id 形如 school:sailor，服装记录的 ids 数组里存的就是它。
+   这里一次性把「每个子类有几套」算好，别在渲染里反复扫 5 万条。 */
+let RANOBE_OUTFIT_SUB_CACHE = { sig: '', list: [] };
+function ranobeOutfitSubCats() {
+    const sig = RANOBE_META_VER + '|' + RANOBE_OUTFITS.length + '|' + RANOBE_OUTFIT_TAXONOMY.length;
+    if (RANOBE_OUTFIT_SUB_CACHE.sig === sig) return RANOBE_OUTFIT_SUB_CACHE.list;
+    if (!RANOBE_OUTFIT_TAXONOMY.length || !RANOBE_OUTFITS.length) {
+        RANOBE_OUTFIT_SUB_CACHE = { sig, list: [] };
+        return RANOBE_OUTFIT_SUB_CACHE.list;
+    }
+    const cnt = new Map();
+    for (const o of RANOBE_OUTFITS) {
+        const ids = Array.isArray(o.ids) ? o.ids : [];
+        for (const id of ids) {
+            const k = String(id || '').trim();
+            if (k) cnt.set(k, (cnt.get(k) || 0) + 1);
+        }
+    }
+    const list = [];
+    for (const c of RANOBE_OUTFIT_TAXONOMY) {
+        if (!c || !Array.isArray(c.subs)) continue;
+        for (const sub of c.subs) {
+            if (!Array.isArray(sub) || !sub[0]) continue;
+            const id = String(sub[0]);
+            const n = cnt.get(id) || 0;
+            if (!n) continue;
+            list.push({ parent: String(c.name || ''), id, name: String(sub[1] || id), n });
+        }
+    }
+    RANOBE_OUTFIT_SUB_CACHE = { sig, list };
+    return list;
+}
+
+/* 某个作品内部的「分面组」→ 角色 tag 集合（v4.6.0 workTaxonomy）。
+   组里的 tag 和条目里的 x.t 未必逐字相同（形态后缀），所以两边各存一份基名。 */
+function ranobeGroupTags(workTag, key) {
+    const wt = (workTag && RANOBE_WORK_TAXONOMY) ? RANOBE_WORK_TAXONOMY[workTag] : null;
+    if (!wt || !Array.isArray(wt.facets) || !key) return null;
+    const at = String(key).indexOf('::');
+    if (at < 0) return null;
+    const fid = key.slice(0, at);
+    const gname = key.slice(at + 2);
+    for (const f of wt.facets) {
+        if (!f || String(f.id || '') !== fid || !f.groups) continue;
+        const arr = f.groups[gname];
+        if (!Array.isArray(arr)) return null;
+        const set = new Set();
+        for (const t of arr) {
+            const v = String(t || '').trim();
+            if (!v) continue;
+            set.add(v);
+            const b = v.split('(')[0].trim();   /* 去掉形态后缀再存一份 */
+            if (b) set.add(b);
+        }
+        return set;
+    }
+    return null;
+}
+
+/* 角色页顶部的分组条：这个作品在 workTaxonomy 里有分面才显示（原神→国度、海贼王→势力…） */
+function renderLibGroups(tag) {
+    const scope = libScopeOf(tag);
+    const st = libState(scope);
+    const box = libEl(tag, 'Groups');
+    if (!box) return;
+    const wt = (st.ip && RANOBE_WORK_TAXONOMY) ? RANOBE_WORK_TAXONOMY[st.ip] : null;
+    const facets = (wt && Array.isArray(wt.facets))
+        ? wt.facets.filter((f) => f && f.groups && Object.keys(f.groups).length) : [];
+    if (!facets.length) {
+        if (box.style.display !== 'none') { box.style.display = 'none'; box.innerHTML = ''; }
+        if (st.ipGroup) st.ipGroup = '';
+        return;
+    }
+    /* 存的组已经不在新数据里（资料库换版）就清掉 */
+    if (st.ipGroup && !ranobeGroupTags(st.ip, st.ipGroup)) st.ipGroup = '';
+    const chip = (key, label, n, on) => '<button type="button" class="dna-grp-chip' + (on ? ' is-on' : '')
+        + '" data-ipgroup="' + esc(key) + '">' + esc(label) + '<span class="dna-grp-n">' + n + '</span></button>';
+    const blocks = facets.map((f) => {
+        const gs = Object.keys(f.groups || {});
+        const total = gs.reduce((a, g) => a + (Array.isArray(f.groups[g]) ? f.groups[g].length : 0), 0);
+        return '<div class="dna-grp-row">'
+            + '<span class="dna-grp-title">' + esc(String(f.name || f.id || '分组')) + '</span>'
+            + '<div class="dna-grp-chips">'
+            + chip('', '全部', total, !st.ipGroup)
+            + gs.map((g) => chip(String(f.id || '') + '::' + g, g, f.groups[g].length, st.ipGroup === (String(f.id || '') + '::' + g))).join('')
+            + '</div></div>';
+    }).join('');
+    box.innerHTML = blocks;
+    box.style.display = '';
+}
+
 /* 按当前栏位重画一次：作品 / 服装视图直接走 renderLibAlt，
    别绕 renderLib —— 绕一趟万一视图判断出岔子，翻页会掉进角色列表 */
 function libRepaint(tag) {
@@ -8282,17 +8527,49 @@ async function renderLibAlt(tag, view) {
     const cats = ranobeAltCats(view);
     if (ipSel) {
         ipSel.disabled = false;
+        /* 这个下拉代表「作品 / 服装区里的分类筛选」 */
+        try { ipSel.setAttribute('data-pick', view); } catch (e) { /* 忽略 */ }
+        /* 服装视图额外挂一层子类（校服与学园制服 → 水手服 …），值用 @ 前缀区分 */
+        const subs = (view === 'outfit') ? ranobeOutfitSubCats() : [];
+        const isSub = (v) => String(v || '').charAt(0) === '@';
         /* 换视图后旧筛选可能在新视图里不存在，自动落回「全部分类」 */
-        if (st.ipAlt && !cats.some((c) => c.name === st.ipAlt)) st.ipAlt = '';
+        if (st.ipAlt) {
+            if (isSub(st.ipAlt)) {
+                if (!subs.some((x) => ('@' + x.id) === st.ipAlt)) st.ipAlt = '';
+            } else if (!cats.some((c) => c.name === st.ipAlt)) st.ipAlt = '';
+        }
         ipSel.innerHTML = cats.length
-            ? ('<option value="">全部分类（' + src.length + '）</option>'
-                + cats.map((c) => '<option value="' + esc(c.name) + '">'
-                    + esc(c.name) + '（' + c.n + '）</option>').join(''))
+            ? ('<option value="">全部分类 · 共 ' + src.length + ' 个' + (view === 'outfit' ? '套服装' : '个作品') + '</option>'
+                + cats.map((c) => {
+                    const sub = subs.filter((x) => x.parent === c.name);
+                    return '<option value="' + esc(c.name) + '">'
+                        + esc(c.name) + '（' + c.n + '）</option>'
+                        + sub.map((x) => '<option value="@' + esc(x.id) + '">　└ ' + esc(x.name)
+                            + '（' + x.n + '）</option>').join('');
+                }).join(''))
             : '<option value="">（资料库里没有分类）</option>';
         /* 用 selectedIndex 定位，不用字符串匹配：赋一个不存在的 value 会把
            selectedIndex 打成 -1，格子里就一片空白（而且会一直空下去） */
-        const idx = st.ipAlt ? cats.findIndex((c) => c.name === st.ipAlt) : -1;
-        const at = (idx >= 0) ? (idx + 1) : 0;
+        let at = 0;
+        if (st.ipAlt) {
+            if (isSub(st.ipAlt)) {
+                /* 子类选项排在它的一级分类后面，按 options 顺序找 */
+                for (let i = 1; i < ipSel.options.length; i++) {
+                    if (String(ipSel.options[i].value) === st.ipAlt) { at = i; break; }
+                }
+            } else {
+                const idx = cats.findIndex((c) => c.name === st.ipAlt);
+                if (idx >= 0) {
+                    /* 前面每个一级分类都可能带了若干子类，位置要按实际渲染顺序数 */
+                    at = 1;
+                    for (let i = 0; i < idx; i++) {
+                        at += 1 + subs.filter((x) => x.parent === cats[i].name).length;
+                    }
+                } else {
+                    st.ipAlt = '';
+                }
+            }
+        }
         ipSel.selectedIndex = at;
         /* 有些 WebView 在 innerHTML 重建 option 之后，光设 selectedIndex 视觉上不跟着走，
            再显式把那个 option 标成 selected 一次 */
@@ -8300,7 +8577,6 @@ async function renderLibAlt(tag, view) {
             const o = ipSel.options && ipSel.options[at];
             if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
         } catch (err) { /* 忽略 */ }
-        if (idx < 0 && st.ipAlt) st.ipAlt = '';
     }
     let hit = !q ? src : src.filter((x) => {
         const hay = (view === 'work')
@@ -8308,8 +8584,15 @@ async function renderLibAlt(tag, view) {
             : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
         return hay.toLowerCase().indexOf(q) >= 0;
     });
-    /* 分类筛选（作品按 workMeta 的分类，服装按服装自己的分类） */
-    if (st.ipAlt) hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.ipAlt);
+    /* 分类筛选（作品按 workMeta 的分类，服装按服装自己的分类；@ 开头的是服装子类） */
+    if (st.ipAlt) {
+        if (view === 'outfit' && String(st.ipAlt).charAt(0) === '@') {
+            const sid = String(st.ipAlt).slice(1);
+            hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.indexOf(sid) >= 0);
+        } else {
+            hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.ipAlt);
+        }
+    }
     libSetText(tag, 'Count', (q || st.ipAlt) ? (hit.length + ' / ' + src.length) : String(hit.length));
     libSetText(tag, 'Meta', (view === 'work')
         ? ('资料库共 ' + RANOBE_WORK_LIST.length + ' 个作品' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : ''))
@@ -8376,6 +8659,8 @@ async function renderLib(tag) {
     /* 先按当前状态把路径导航刷一遍：后面几个早退分支（角色库没载入、这个作品没条目）
        也要留得住「返回作品列表」，不然点进空页面就退不回去了 */
     renderLibCrumb(tag);
+    /* 顺手问一下远端资料库有没有新版本（节流 10 分钟，失败静默） */
+    checkRanobeRemoteVer().catch(() => { /* 忽略 */ });
     /* 作品 / 服装这两个栏位只看远程资料库的目录，不需要等 20 万条角色载完 */
     if (libViewOf(scope) !== 'cat') {
         await renderLibAlt(tag, libViewOf(scope));
@@ -8389,6 +8674,12 @@ async function renderLib(tag) {
     LIB_CACHE[scope] = all;
     const q = String(st.q || '').trim().toLowerCase();
     let hit = q ? all.filter((e) => libHit(e, q, scope)) : all;
+    /* 作品内的分面分组（v4.6.0）：选过某个组就只留这个组里的角色 */
+    try { renderLibGroups(tag); } catch (e) { /* 忽略 */ }
+    if (st.ipGroup) {
+        const gset = ranobeGroupTags(st.ip, st.ipGroup);
+        if (gset) hit = hit.filter((e) => gset.has(String(e.t || '')) || gset.has(String(e.t || '').split('(')[0].trim()));
+    }
     /* 按作品（IP）收窄；下拉本身也从这份库算出来 */
     const ipSel = libEl(tag, 'Ip');
     /* 从作品 / 服装视图切回来时，那边可能把下拉禁用过 / 塞过别的选项，这里重置 */
@@ -8443,6 +8734,9 @@ async function renderLib(tag) {
         const on = sel.has(e.k);
         const alias = (e.a || []).slice(0, 4).join('、');
         const tagline = [ipLabel(e.w), e.t].filter(Boolean).join(' · ');
+        /* v4.6.0 的 variantNotes：这个角色有哪些形态 / 变体，正文里一句话说明 */
+        const vnote = String((RANOBE_VARIANT_NOTES && RANOBE_VARIANT_NOTES[e.t]) || '').trim();
+        const vshort = vnote ? (vnote.length > 40 ? (vnote.slice(0, 40) + '…') : vnote) : '';
         return dnaEntryRowHtml({
             on,
             boxClass: 'dna-lib-row',
@@ -8456,9 +8750,11 @@ async function renderLib(tag) {
             meta: '',
             nameClass: 'dna-lib-name',
             pvClass: 'dna-lib-meta',
-            pvTitle: tagline,
-            previewHtml: esc([alias, tagline].filter(Boolean).join(' · ') || '（这条没有别名和作品信息）'),
-            buttons: '<button class="dna-mini" data-libedit="' + esc(e.k) + '">编辑</button>'
+            pvTitle: [tagline, vnote].filter(Boolean).join('\n'),
+            previewHtml: esc([alias, tagline].filter(Boolean).join(' · ') || '（这条没有别名和作品信息）')
+                + (vshort ? (' <span style="opacity:.62">｜形态：' + esc(vshort) + '</span>') : ''),
+            buttons: (vnote ? '<button class="dna-mini" data-vnote="' + esc(e.t) + '" title="查看完整形态说明">形态</button>' : '')
+                + '<button class="dna-mini" data-libedit="' + esc(e.k) + '">编辑</button>'
                 + '<button class="dna-mini dna-mini-del" data-libdel="' + esc(e.k) + '" title="删掉这一条">删</button>'
         });
     }).join('');
@@ -9717,8 +10013,10 @@ function libPanelHtml(tag, cfg) {
             + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'work' ? ' active' : '') + '" data-dna="ranobeView" data-view="work"><i class="fa-solid fa-masks-theater"></i> 作品</button>'
             + '<button type="button" class="dna-view-tab' + (libViewOf('ranobe') === 'outfit' ? ' active' : '') + '" data-dna="ranobeView" data-view="outfit"><i class="fa-solid fa-shirt"></i> 服装</button>'
             + '</div>'
-            + '<div class="dna-hint dna-ranobe-progress" data-dna="ranobeProgress" style="display:none"></div>') : '')
+            + '<div class="dna-hint dna-ranobe-progress" data-dna="ranobeProgress" style="display:none"></div>'
+            + '<div class="dna-ver-tip" data-dna="ranobeVerTip" style="display:none"></div>') : '')
         + (C.ipFilter ? ('<div class="dna-lib-crumb" ' + d('Crumb') + '></div>') : '')
+        + (C.ipFilter ? ('<div class="dna-lib-groups" ' + d('Groups') + ' style="display:none"></div>') : '')
         /* 搜索 + 分类这两块包一层：电脑版里并排成两列，手机版还是各自一整行 */
         + '<div class="dna-lib-filters">'
         + '<div class="st-chatu8-field"><label>搜索</label>'
@@ -10519,7 +10817,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.8</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.9</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12309,7 +12607,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.8';
+const DNA_VERSION = '3.3.9';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12761,6 +13059,15 @@ function bindPanel() {
         /* 同人库的重载要连用户改动一起还原（那边的「恢复内置」已经删掉了）；
            世界书页仍是只重读世界书，不动用户改过的条目 */
         one('Reload', 'click', () => (libScopeOf(tag) === 'wb' ? onLibReload(tag) : onLibReloadRestore(tag)));
+        /* 资料库新版提示条上的「立即更新」：走的就是「重载内置库」那条路 */
+        one('VerTip', 'click', (e) => {
+            const b = (e.target && e.target.closest) ? e.target.closest('[data-vertip-go]') : null;
+            if (!b) return;
+            e.preventDefault();
+            if (libScopeOf(tag) === 'wb') return;
+            RANOBE_VER_CHECK.at = 0;   /* 更完再问一次，版本对上了提示条自己收起来 */
+            onLibReloadRestore(tag).catch(() => { /* 忽略 */ });
+        });
         let searchTimer = 0;
         one('Search', 'input', (e) => {
             const st2 = libState(libScopeOf(tag));
@@ -12838,7 +13145,10 @@ function bindPanel() {
                 if (o) v = String(o.value == null ? '' : o.value);
             } catch (err) { /* 忽略 */ }
             /* 作品 / 服装视图筛的是「分类名」，分类视图筛的是「作品 tag」，各存各的 */
-            const inAlt = (libScopeOf(tag) === 'ranobe') && (libViewOf(libScopeOf(tag)) !== 'cat');
+            /* 以这个下拉自己的标记为准：alt 视图写 ipAlt（分类名），分类视图写 ip（作品 tag）。
+               以前靠 libViewOf 推断，两个视图来回切时容易判错，把分类名写进 ip，列表就直接空了 */
+            const pick = String((sel && sel.getAttribute && sel.getAttribute('data-pick')) || '');
+            const inAlt = (pick === 'work' || pick === 'outfit');
             if (inAlt) st2.ipAlt = v;
             else st2.ip = v;
             st2.page = 1;
@@ -12849,6 +13159,19 @@ function bindPanel() {
         };
         one('Ip', 'change', onIpPick);
         one('Ip', 'input', onIpPick);
+        /* 作品内分组：点一个组就只留这个组里的角色 */
+        one('Groups', 'click', (e) => {
+            const b = (e.target && e.target.closest) ? e.target.closest('[data-ipgroup]') : null;
+            if (!b) return;
+            e.preventDefault();
+            const st2 = libState(libScopeOf(tag));
+            const v = String(b.getAttribute('data-ipgroup') || '');
+            if (st2.ipGroup === v) return;
+            st2.ipGroup = v;
+            st2.page = 1;
+            saveSettings(true);
+            libRepaint(tag).catch(() => { /* 忽略 */ });
+        });
         /* 路径导航上的「返回上一层」 */
         one('Crumb', 'click', (e) => {
             const b = e.target && e.target.closest ? e.target.closest('[data-crumb]') : null;
@@ -12943,6 +13266,18 @@ function bindPanel() {
                 if (wRow) {
                     e.preventDefault();
                     libGotoWork(tag, wRow.getAttribute('data-libwork')).catch(() => { /* 忽略 */ });
+                    return;
+                }
+                /* 角色形态说明：v4.6.0 的 variantNotes */
+                const vBtn = (e.target && e.target.closest) ? e.target.closest('[data-vnote]') : null;
+                if (vBtn) {
+                    e.preventDefault();
+                    const ct = String(vBtn.getAttribute('data-vnote') || '');
+                    const txt = String((RANOBE_VARIANT_NOTES && RANOBE_VARIANT_NOTES[ct]) || '').trim();
+                    if (txt) {
+                        dnaModalOpen('角色形态说明', '<div style="font-size:.88rem;line-height:1.75;white-space:pre-wrap">'
+                            + esc(txt) + '</div>');
+                    }
                     return;
                 }
                 /* 服装栏位：看这套服装的完整记录 */
@@ -14746,7 +15081,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14943,6 +15278,19 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.9',
+        date: '2026-12-06',
+        changes: [
+            '修复：作品 / 服装区选完分类，界面卡在角色列表、toast 只显示「作品：xxx」。原因是一直靠全局视图状态去推断「这个下拉此刻代表什么」，推断一旦错位就把分类名当成作品 tag 写进去了；现在改由下拉自己带 data-pick 标记说了算',
+            '修复：分类下拉首项文案「全部分类（11434）」看不出那个数字是作品数，改成「全部分类 · 共 11434 个作品」/「…套服装」',
+            '适配同人图鉴资料库 v4.6.0（作品 8439 → 11434，角色 202932 → 167840）',
+            '新增：作品内分组。原神的国度（蒙德 / 璃月 / 稻妻…）、海贼王的势力、BanG Dream! 的乐队等 1874 个作品的内部分类，进作品后顶部多一排分组按钮，点一下只看这个组里的角色',
+            '新增：服装两级分类。服装分类下拉现在多一层子类（校服与学园制服 → 水手服 / 西装校服 / 毛衣开衫…），共 8 个大类 72 个子类',
+            '新增：角色形态说明。带形态差异的角色（1934 条）在条目上显示一句形态摘要，点「形态」按钮看完整说明',
+            '新增：资料库新版检测。进同人库时静默问一次远端版本（10 分钟最多一次），发现比本地新就在顶上提一条「v4.6.0 → v4.7.0」+「立即更新」按钮，不会自己偷偷下 17MB'
+        ]
+    },
     {
         version: '3.3.8',
         date: '2026-12-06',
@@ -15233,7 +15581,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.8';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.9';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

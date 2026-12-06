@@ -4167,3 +4167,86 @@ dialog.dna-modal-mask::backdrop {
     border-color:rgba(74,144,226,1)
 }
 .dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
+/* 作品内分组条（v4.6.0 workTaxonomy：原神→国度、海贼王→势力…） */
+#st-chatu8-settings #dna-tab .dna-lib-groups{
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+    margin:0 0 10px
+}
+#st-chatu8-settings #dna-tab .dna-grp-row{
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    flex-wrap:wrap
+}
+#st-chatu8-settings #dna-tab .dna-grp-title{
+    flex:0 0 auto;
+    font-size:.76rem;
+    font-weight:700;
+    opacity:.6;
+    padding:3px 0
+}
+#st-chatu8-settings #dna-tab .dna-grp-chips{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    min-width:0
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    border:1px solid rgba(128,128,128,.28);
+    background:rgba(128,128,128,.08);
+    color:inherit;
+    border-radius:99px;
+    padding:3px 10px;
+    font-size:.76rem;
+    line-height:1.5;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip:hover{background:rgba(128,128,128,.2)}
+#st-chatu8-settings #dna-tab .dna-grp-chip.is-on{
+    background:rgba(74,144,226,.22);
+    border-color:rgba(74,144,226,.6);
+    font-weight:600
+}
+#st-chatu8-settings #dna-tab .dna-grp-n{
+    font-size:.7rem;
+    opacity:.6;
+    font-weight:400
+}
+/* 资料库新版本提示条 */
+#st-chatu8-settings #dna-tab .dna-ver-tip{
+    display:flex;
+    align-items:center;
+    gap:9px;
+    flex-wrap:wrap;
+    margin:0 0 10px;
+    padding:8px 12px;
+    border-radius:9px;
+    background:rgba(74,144,226,.14);
+    border:1px solid rgba(74,144,226,.32);
+    font-size:.8rem;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-vertip-txt{
+    flex:1 1 auto;
+    min-width:0
+}
+#st-chatu8-settings #dna-tab .dna-vertip-txt>i{opacity:.85;margin-right:3px}
+#st-chatu8-settings #dna-tab .dna-vertip-btn{
+    flex:0 0 auto;
+    border:0;
+    border-radius:7px;
+    padding:5px 13px;
+    background:rgba(74,144,226,.9);
+    color:#fff;
+    font-size:.78rem;
+    font-weight:600;
+    cursor:pointer;
+    transition:background-color .14s
+}
+#st-chatu8-settings #dna-tab .dna-vertip-btn:hover{background:rgba(74,144,226,1)}

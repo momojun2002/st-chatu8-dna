@@ -4057,22 +4057,40 @@ dialog.dna-modal-mask::backdrop {
 }
 .dna-notice-link:hover{background:rgba(74,144,226,.3)}
 .dna-notice-link i{font-size:.86rem}
-/* 公告按钮（「档案库」标题行右侧）+ 未读小红点 */
+/* 公告条：单独一整行，压在「档案库」标题（漠漠君那行）上面 */
+#st-chatu8-settings #dna-tab .dna-notice-bar{margin:0 0 12px}
 #st-chatu8-settings #dna-tab .dna-notice-btn{
-    position:relative;
-    background:rgba(74,144,226,.16);
-    border-color:rgba(74,144,226,.4)
+    display:flex;
+    align-items:center;
+    gap:9px;
+    width:100%;
+    border:0;
+    padding:9px 13px;
+    border-radius:10px;
+    background:rgba(74,144,226,.14);
+    color:inherit;
+    font-size:.83rem;
+    line-height:1.4;
+    text-align:left;
+    cursor:pointer;
+    transition:background-color .14s
 }
-#st-chatu8-settings #dna-tab .dna-notice-btn:hover{background:rgba(74,144,226,.3)}
+#st-chatu8-settings #dna-tab .dna-notice-btn:hover{background:rgba(74,144,226,.26)}
+#st-chatu8-settings #dna-tab .dna-notice-btn>i{font-size:.86rem;opacity:.9;flex:0 0 auto}
+#st-chatu8-settings #dna-tab .dna-notice-btn-txt{
+    flex:1 1 auto;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap
+}
 #st-chatu8-settings #dna-tab .dna-notice-dot{
-    position:absolute;
-    top:-3px;
-    right:-3px;
-    width:9px;
-    height:9px;
+    flex:0 0 auto;
+    width:8px;
+    height:8px;
     border-radius:50%;
     background:#f43f5e;
-    box-shadow:0 0 0 2px rgba(0,0,0,.18)
+    box-shadow:0 0 0 2px rgba(0,0,0,.16)
 }
 .dna-notice-tip{
     margin:14px 0 0;
@@ -4084,3 +4102,68 @@ dialog.dna-modal-mask::backdrop {
     opacity:.72
 }
 .dna-notice-tip i{margin-right:5px;font-size:.74rem}
+
+/* 公告底部按钮：用自己的类，不吃本体 st-chatu8-edit-button（独立版没有那份样式，会变成白块） */
+#st-chatu8-tab-dna .dna-notice-foot,
+.dna-notice-foot{
+    display:flex;
+    gap:10px;
+    margin-top:16px;
+    justify-content:flex-end;
+    flex-wrap:wrap
+}
+.dna-notice-action{
+    border:1px solid rgba(128,128,128,.34);
+    background:rgba(128,128,128,.12);
+    color:inherit;
+    padding:8px 18px;
+    border-radius:9px;
+    font-size:.84rem;
+    font-weight:600;
+    line-height:1.4;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+.dna-notice-action:hover{background:rgba(128,128,128,.24)}
+.dna-notice-action-main{
+    background:rgba(74,144,226,.94);
+    border-color:rgba(74,144,226,.94);
+    color:#fff
+}
+.dna-notice-action-main:hover{background:rgba(74,144,226,1);border-color:rgba(74,144,226,1)}
+
+/* DNA 自己弹窗里的本体按钮：独立版不带 modals.css，这套类原本一条样式都没有，
+   按钮会退化成白底白字（看不见）。这里补一套基础样式，选择器只在 .dna-modal-mask
+   之内生效，不会影响智绘姬本体。 */
+.dna-modal-mask .st-chatu8-edit-buttons{
+    display:flex;
+    gap:10px;
+    margin-top:16px;
+    justify-content:flex-end;
+    flex-wrap:wrap
+}
+.dna-modal-mask .st-chatu8-edit-button{
+    border:1px solid rgba(128,128,128,.34);
+    background:rgba(128,128,128,.12);
+    color:inherit;
+    padding:8px 18px;
+    border-radius:9px;
+    font-size:.84rem;
+    font-weight:600;
+    line-height:1.4;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+.dna-modal-mask .st-chatu8-edit-button:hover{background:rgba(128,128,128,.24)}
+.dna-modal-mask .st-chatu8-edit-button.send,
+.dna-modal-mask .st-chatu8-edit-button.save{
+    background:rgba(74,144,226,.94);
+    border-color:rgba(74,144,226,.94);
+    color:#fff
+}
+.dna-modal-mask .st-chatu8-edit-button.send:hover,
+.dna-modal-mask .st-chatu8-edit-button.save:hover{
+    background:rgba(74,144,226,1);
+    border-color:rgba(74,144,226,1)
+}
+.dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}

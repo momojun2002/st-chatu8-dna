@@ -3705,9 +3705,9 @@ function showDnaNotice(force) {
         + '<p class="dna-notice-tail">用得顺手，就去点个赞吧。</p>'
         + '<p class="dna-notice-tip"><i class="fa-solid fa-circle-info"></i> 本公告仅在每次更新时自动弹出一次，'
         + '之后想再看，点上面「档案库」标题行右边的「公告」按钮。</p>'
-        + '<div class="st-chatu8-edit-buttons dna-modal-foot">'
-        + '<button type="button" class="st-chatu8-edit-button save" data-notice-go>去插件帖点赞</button>'
-        + '<button type="button" class="st-chatu8-edit-button cancel" data-notice-ok>知道了</button>'
+        + '<div class="dna-notice-foot">'
+        + '<button type="button" class="dna-notice-action dna-notice-action-main" data-notice-go>去插件帖点赞</button>'
+        + '<button type="button" class="dna-notice-action" data-notice-ok>知道了</button>'
         + '</div></div>';
     dnaModalOpen('档案库 · 更新公告', body);
     const mask = dnaModalMask;
@@ -4110,7 +4110,7 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
@@ -4201,22 +4201,40 @@ const LIB_NOTICE_CSS = String.raw`
 .dna-notice-link i{font-size:.86rem}
 `;
 const LIB_NOTICEBTN_CSS = String.raw`
-/* 公告按钮（「档案库」标题行右侧）+ 未读小红点 */
+/* 公告条：单独一整行，压在「档案库」标题（漠漠君那行）上面 */
+#st-chatu8-settings #dna-tab .dna-notice-bar{margin:0 0 12px}
 #st-chatu8-settings #dna-tab .dna-notice-btn{
-    position:relative;
-    background:rgba(74,144,226,.16);
-    border-color:rgba(74,144,226,.4)
+    display:flex;
+    align-items:center;
+    gap:9px;
+    width:100%;
+    border:0;
+    padding:9px 13px;
+    border-radius:10px;
+    background:rgba(74,144,226,.14);
+    color:inherit;
+    font-size:.83rem;
+    line-height:1.4;
+    text-align:left;
+    cursor:pointer;
+    transition:background-color .14s
 }
-#st-chatu8-settings #dna-tab .dna-notice-btn:hover{background:rgba(74,144,226,.3)}
+#st-chatu8-settings #dna-tab .dna-notice-btn:hover{background:rgba(74,144,226,.26)}
+#st-chatu8-settings #dna-tab .dna-notice-btn>i{font-size:.86rem;opacity:.9;flex:0 0 auto}
+#st-chatu8-settings #dna-tab .dna-notice-btn-txt{
+    flex:1 1 auto;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap
+}
 #st-chatu8-settings #dna-tab .dna-notice-dot{
-    position:absolute;
-    top:-3px;
-    right:-3px;
-    width:9px;
-    height:9px;
+    flex:0 0 auto;
+    width:8px;
+    height:8px;
     border-radius:50%;
     background:#f43f5e;
-    box-shadow:0 0 0 2px rgba(0,0,0,.18)
+    box-shadow:0 0 0 2px rgba(0,0,0,.16)
 }
 `;
 const LIB_NOTICETIP_CSS = String.raw`
@@ -4230,6 +4248,73 @@ const LIB_NOTICETIP_CSS = String.raw`
     opacity:.72
 }
 .dna-notice-tip i{margin-right:5px;font-size:.74rem}
+`;
+const LIB_NOTICEBTN_CSS_EXTRA = String.raw`
+/* 公告底部按钮：用自己的类，不吃本体 st-chatu8-edit-button（独立版没有那份样式，会变成白块） */
+#st-chatu8-tab-dna .dna-notice-foot,
+.dna-notice-foot{
+    display:flex;
+    gap:10px;
+    margin-top:16px;
+    justify-content:flex-end;
+    flex-wrap:wrap
+}
+.dna-notice-action{
+    border:1px solid rgba(128,128,128,.34);
+    background:rgba(128,128,128,.12);
+    color:inherit;
+    padding:8px 18px;
+    border-radius:9px;
+    font-size:.84rem;
+    font-weight:600;
+    line-height:1.4;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+.dna-notice-action:hover{background:rgba(128,128,128,.24)}
+.dna-notice-action-main{
+    background:rgba(74,144,226,.94);
+    border-color:rgba(74,144,226,.94);
+    color:#fff
+}
+.dna-notice-action-main:hover{background:rgba(74,144,226,1);border-color:rgba(74,144,226,1)}
+`;
+const DNA_MODAL_BTN_CSS = String.raw`
+/* DNA 自己弹窗里的本体按钮：独立版不带 modals.css，这套类原本一条样式都没有，
+   按钮会退化成白底白字（看不见）。这里补一套基础样式，选择器只在 .dna-modal-mask
+   之内生效，不会影响智绘姬本体。 */
+.dna-modal-mask .st-chatu8-edit-buttons{
+    display:flex;
+    gap:10px;
+    margin-top:16px;
+    justify-content:flex-end;
+    flex-wrap:wrap
+}
+.dna-modal-mask .st-chatu8-edit-button{
+    border:1px solid rgba(128,128,128,.34);
+    background:rgba(128,128,128,.12);
+    color:inherit;
+    padding:8px 18px;
+    border-radius:9px;
+    font-size:.84rem;
+    font-weight:600;
+    line-height:1.4;
+    cursor:pointer;
+    transition:background-color .14s,border-color .14s
+}
+.dna-modal-mask .st-chatu8-edit-button:hover{background:rgba(128,128,128,.24)}
+.dna-modal-mask .st-chatu8-edit-button.send,
+.dna-modal-mask .st-chatu8-edit-button.save{
+    background:rgba(74,144,226,.94);
+    border-color:rgba(74,144,226,.94);
+    color:#fff
+}
+.dna-modal-mask .st-chatu8-edit-button.send:hover,
+.dna-modal-mask .st-chatu8-edit-button.save:hover{
+    background:rgba(74,144,226,1);
+    border-color:rgba(74,144,226,1)
+}
+.dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
 `;
 const SEND_CROW_CSS = String.raw`
 /* 发送数据的勾选行：32px 一行，自绘方框 + 选中左侧色条 + 胶囊标签，
@@ -9767,12 +9852,16 @@ const PANEL_HTML = `
 
   <!-- 状态条 -->
   <div class="st-chatu8-settings-section dna-status-section">
+    <div class="dna-notice-bar">
+      <button type="button" class="dna-notice-btn" data-dna="noticeBtn" title="查看档案库公告">
+        <i class="fa-solid fa-bullhorn"></i>
+        <span class="dna-notice-btn-txt">公告 · 档案库在插件区开帖了，求个赞</span>
+        <span class="dna-notice-dot" style="display:none"></span>
+      </button>
+    </div>
     <div class="dna-sec-head">
       <h3><i class="fa-solid fa-dna"></i> 档案库</h3>
       <div class="dna-sec-actions">
-        <button class="st-chatu8-btn dna-notice-btn" data-dna="noticeBtn" title="查看档案库公告">
-          <i class="fa-solid fa-bullhorn"></i>公告<span class="dna-notice-dot" style="display:none"></span>
-        </button>
         <span class="dna-author-mark">漠漠君</span>
         <button class="st-chatu8-btn" data-dna="scanNow"><i class="fa-solid fa-bolt"></i><span data-dna="scanLabel">立即记录</span></button>
         <button class="st-chatu8-btn dna-btn-abort" data-dna="abortScan" disabled><i class="fa-solid fa-stop"></i>中断请求</button>
@@ -10430,7 +10519,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.7</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.8</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12220,7 +12309,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.7';
+const DNA_VERSION = '3.3.8';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14657,7 +14746,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -14854,6 +14943,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.8',
+        date: '2026-12-06',
+        changes: [
+            '调整：公告按钮从「档案库」标题行右侧挪出来，单独做成标题上方的一整行窄条，不再和「立即记录」「中断请求」「使用说明」挤在一行'
+        ]
+    },
     {
         version: '3.3.7',
         date: '2026-12-06',
@@ -15137,7 +15233,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.7';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.8';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

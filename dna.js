@@ -4836,10 +4836,17 @@ function primaryPayloadTag() {
 
 function hasDnaCloseTag(raw) {
     const t = String(raw || "").toLowerCase();
-    /* 用纯字符串查找而不是正则：标签名里没有需要转义的字符，省得被转义层坑到 */
+    /* 用纯字符串查找而不是正则：标签名里没有需要转义的字符，省得被转义层坑到。
+       除了标准写法，还要认几种「其实写了但被转义/加空格」的变形 ——
+       AI 老老实实闭合了标签，却因为中间层转义被判成截断，是最冤的一种失败。 */
     return dnaPayloadTagNames().some((k) => {
         const tag = String(k).toLowerCase();
-        return t.indexOf("</" + tag + ">") >= 0 || t.indexOf("</" + tag + " >") >= 0;
+        return t.indexOf("</" + tag + ">") >= 0          /* 标准 */
+            || t.indexOf("</" + tag + " >") >= 0         /* 尖括号前多了空格 */
+            || t.indexOf("</ " + tag + ">") >= 0         /* 斜杠后多了空格 */
+            || t.indexOf("&lt;/" + tag + "&gt;") >= 0    /* 被 HTML 转义 */
+            || t.indexOf("<\\/" + tag + ">") >= 0      /* 被反斜杠转义 */
+            || t.indexOf("＜/" + tag + "＞") >= 0; /* 全角尖括号 */
     });
 }
 /* 最近一次 parseProfileList 是否判定为「被截断」 */
@@ -4926,10 +4933,17 @@ function parseProfileList(txt) {
     lastProfileTruncated = false;
     jsonRepairFixed = false;
     const t = stripFence(txt);
-    /* 硬标准：结束标签都没有，说明 AI 话没说完 —— 不用尝试解析，直接判截断 */
-    const closedByTag = hasDnaCloseTag(t);
-    /* 仍然尝试解析一次：即便这轮要判截断，也想把解析出来的角色名写进日志，方便定位。 */
-    const list = extractProfileList(t);
+    /* 硬标准：结束标签都没有，说明 AI 话没说完 —— 不用尝试解析，直接判截断。
+       注意先在「原文」上找一次：stripFence 只要发现代码块就只留块内内容，
+       如果 AI 把 JSON 套在 ``` 里、而 </dna_archives> 写在代码块外面，
+       剥完就看不见标签了，内容明明是完整的却被判成截断。 */
+    const closedByTag = hasDnaCloseTag(txt) || hasDnaCloseTag(t);
+    /* 仍然尝试解析一次：即便这轮要判截断，也想把解析出来的角色名写进日志，方便定位。
+       剥离后的内容解析不出来时，再拿原文试一次 —— stripFence 只取第一个代码块，
+       回复里一旦有别的代码块（模拟终端输出之类）排在 <dna_archives> 前面，
+       剥离结果就既没有标签也不是 JSON，只修标签判定的话会从「判截断」变成「判无法解析」，
+       照样进不了库。 */
+    const list = extractProfileList(t) || (t !== txt ? extractProfileList(txt) : null);
     /* 判定截断：只看一件事 —— 输出里有没有结束标签 </dna_archives>
        （或 </payload_tag> / </task> / </DNA记录>，以及预设里自定义的 payload_tag）。
        有标签 = AI 把话说完；没标签 = 没说完。
@@ -4943,7 +4957,11 @@ function parseProfileList(txt) {
         const n = list ? list.length : 0;
         const names = list ? list.map((x) => (x && (x['姓名'] || x.name || x['名字'])) || '').filter(Boolean).slice(0, 3) : [];
         const why = '没检测到结束标签 </dna_archives>';
-        log('判定为截断：' + why + ' → 本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : ''), 'error');
+        const rawLen = String(txt || '').length;
+        const tail = String(txt || '').slice(-150).replace(/\s+/g, ' ');
+        log('判定为截断：' + why + ' → 本轮 ' + n + ' 条档案全部不收录' + (names.length ? '（涉及：' + names.join('、') + (n > 3 ? ' 等' : '') + '）' : '')
+            + '｜拿到 ' + rawLen + ' 字' + (rawLen ? '' : '（0 字 = 根本没收到内容）')
+            + '｜结尾：' + (tail || '（空）'), 'error');
         log('建议：调低「AI 回复上限」或减少一次要记的内容，再重跑一次；也确认预设里「防截断」那条没被删', 'error');
         return null;
     }
@@ -5522,6 +5540,9 @@ async function callOpenAI(prompt, api, signal, replyMax, onDelta, scope) {
         try {
             const streamed = await readOpenAIStream(res, onDelta, signal);
             if (String(streamed).trim()) return streamed;
+            /* 读到空串：抛出去让下面的 catch 用非流式再要一次。
+               以前这里直接掉到 return ''，下游拿到空文本 → 判截断 → 整轮白跑。 */
+            throw new Error('流式读回来是空的');
         } catch (e) {
             if (signal && signal.aborted) throw new Error('已手动中断');
             /* 流式失败：重新发一次非流式请求，保证功能不因为流式挂掉 */
@@ -6010,6 +6031,7 @@ async function callVertex(prompt, api, signal, replyMax, onDelta, scope) {
         try {
             const streamed = await readVertexStream(res, V, api.model, onDelta, signal);
             if (String(streamed).trim()) return streamed;
+            throw new Error('流式读回来是空的');
         } catch (e) {
             if (signal && signal.aborted) throw new Error('已手动中断');
             /* 流式失败：退回一次性请求，功能不因为流式挂掉 */
@@ -10817,7 +10839,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.3.9</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.3.10</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12607,7 +12629,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.3.9';
+const DNA_VERSION = '3.3.10';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15081,7 +15103,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.3.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.3.10 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15278,6 +15300,16 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.3.10',
+        date: '2026-12-06',
+        changes: [
+            '修复：AI 明明写完了、</dna_archives> 也在，却被判成「没检测到结束标签 → 本轮全部不收录」。原因是判定结束标签时先做了代码块剥离（只要回复里出现 ``` 就只留块内内容），标签写在代码块外面就被剥没了。现在先在原文上找标签，找不到再看剥离后的内容',
+            '增强：结束标签兼容 HTML 转义（&lt;/dna_archives&gt;）、反斜杠转义（<\/dna_archives>）、全角尖括号、以及尖括号前后的多余空格',
+            '修复：流式请求偶尔读回空串时，以前会静默返回空文本、下游把它当截断处理、整轮白跑；现在空串会触发非流式重发，多要一次而不是直接放弃',
+            '改进：截断日志现在会写明「拿到多少字」和「结尾 150 字」，下次再遇到这类问题，一眼就能分清是没收到内容、被截断、还是标签变形'
+        ]
+    },
     {
         version: '3.3.9',
         date: '2026-12-06',
@@ -15581,7 +15613,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.3.9';
+window.__ST_CHATU8_DNA_VERSION__ = '3.3.10';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

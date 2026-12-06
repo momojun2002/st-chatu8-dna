@@ -4029,3 +4029,58 @@ dialog.dna-modal-mask::backdrop {
     box-shadow:0 1px 7px rgba(74,144,226,.4)
 }
 #st-chatu8-settings #dna-tab .dna-crumb-back-main:hover{background:rgba(74,144,226,1)}
+/* 开屏公告 */
+#st-chatu8-settings #dna-tab .dna-notice,
+.dna-notice{
+    font-size:.86rem;
+    line-height:1.66
+}
+.dna-notice p{margin:0 0 10px}
+.dna-notice b{font-weight:700}
+.dna-notice-lead{opacity:.7}
+.dna-notice-tail{opacity:.62;margin-top:12px}
+.dna-notice-sep{height:1px;background:rgba(128,128,128,.24);margin:14px 0}
+.dna-notice-link{
+    display:inline-flex;
+    align-items:center;
+    gap:7px;
+    border:0;
+    cursor:pointer;
+    margin:2px 0 4px;
+    padding:7px 14px;
+    border-radius:9px;
+    background:rgba(74,144,226,.16);
+    color:inherit;
+    font-size:.82rem;
+    font-weight:600;
+    transition:background-color .14s
+}
+.dna-notice-link:hover{background:rgba(74,144,226,.3)}
+.dna-notice-link i{font-size:.86rem}
+/* 公告按钮（「档案库」标题行右侧）+ 未读小红点 */
+#st-chatu8-settings #dna-tab .dna-notice-btn{
+    position:relative;
+    background:rgba(74,144,226,.16);
+    border-color:rgba(74,144,226,.4)
+}
+#st-chatu8-settings #dna-tab .dna-notice-btn:hover{background:rgba(74,144,226,.3)}
+#st-chatu8-settings #dna-tab .dna-notice-dot{
+    position:absolute;
+    top:-3px;
+    right:-3px;
+    width:9px;
+    height:9px;
+    border-radius:50%;
+    background:#f43f5e;
+    box-shadow:0 0 0 2px rgba(0,0,0,.18)
+}
+.dna-notice-tip{
+    margin:14px 0 0;
+    padding:8px 11px;
+    border-radius:8px;
+    background:rgba(128,128,128,.1);
+    font-size:.76rem;
+    line-height:1.6;
+    opacity:.72
+}
+.dna-notice-tip i{margin-right:5px;font-size:.74rem}

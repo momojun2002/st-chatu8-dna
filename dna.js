@@ -10869,7 +10869,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11109,13 +11109,39 @@ function dnaEntryRowHtml(o) {
 }
 
 /* ---------- 渲染：条目列表 ---------- */
+/* 条目搜索用的匹配文本：标题 + 关键词 + 正文。
+   正文动辄几千字，每次按键都对全部条目做一遍 toLowerCase 会把输入框拖顿，
+   所以算一次挂在条目对象上。条目对象是运行时缓存（换书 / 换来源会重建），
+   缓存跟着失效，不会读到旧内容。 */
+function entryHay(e) {
+    if (!e) return '';
+    if (typeof e._hay === 'string') return e._hay;
+    e._hay = ((e.title || '') + ' ' + (e.keywords || '') + ' ' + (e.content || '')).toLowerCase();
+    return e._hay;
+}
+
+/* 只有正文命中时，补一小段命中上下文。
+   标题和关键词都没沾上、纯粹靠正文搜出来的条目，如果只显示标题，
+   用户会看着一堆毫不相干的条目莫名其妙。 */
+function bodyHitSnippet(e, q) {
+    if (!q) return '';
+    const head = ((e.title || '') + ' ' + (e.keywords || '')).toLowerCase();
+    if (head.indexOf(q) >= 0) return '';      /* 标题 / 关键词已经命中，不必再解释 */
+    const c = String(e.content || '');
+    const at = c.toLowerCase().indexOf(q);
+    if (at < 0) return '';
+    const from = Math.max(0, at - 14);
+    const to = Math.min(c.length, at + q.length + 14);
+    return (from > 0 ? '…' : '') + c.slice(from, to).replace(/\s+/g, ' ').trim() + (to < c.length ? '…' : '');
+}
+
 function renderGenEntries() {
     const box = document.querySelector('#dna-tab [data-dna="genEntryList"]');
     if (!box) return;
     const picked = new Set(S.genEntries || []);
     const sEl = document.querySelector('#dna-tab [data-dna="genEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
-    const list = onFirst(genEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0),
+    const list = onFirst(genEntriesCache.filter((e) => !q || entryHay(e).indexOf(q) >= 0),
         (e) => picked.has(e.key));
     if (!list.length) {
         box.innerHTML = '<div class="dna-entries-empty">' +
@@ -11125,17 +11151,18 @@ function renderGenEntries() {
     }
     box.innerHTML = list.map((e, ord) => {
         const on = picked.has(e.key);
+        const genSnip = bodyHitSnippet(e, q);
         return dnaEntryRowHtml({
             on,
             boxAttr: 'data-genentry="' + esc(e.key) + '" data-ord="' + ord + '"',
             badge: '世界书',
             badgeColor: '#a855f7',
             toggleTitle: '选中这条词条一起发给 AI',
-            title: e.keywords || e.title,
+            title: (e.keywords || e.title) + (genSnip ? (' · 正文命中：' + genSnip) : ''),
             nameHtml: esc(e.title),
             meta: e.content.length + ' 字',
             pvTitle: e.keywords || '',
-            previewHtml: esc(e.keywords || '（这条词条没有关键词）'),
+            previewHtml: esc(genSnip ? ('正文命中：' + genSnip) : (e.keywords || '（这条词条没有关键词）')),
             buttons: '<button type="button" class="dna-eye" data-genlook="' + esc(e.key) + '" title="看一眼这条的内容（可以改，也可以存回去）"><i class="fa-solid fa-eye"></i></button>'
         });
     }).join('');
@@ -11715,7 +11742,7 @@ function toggleGenChar(key, on) {
 function setAllGenEntries(on) {
     const sEl = document.querySelector('#dna-tab [data-dna="genEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
-    const list = genEntriesCache.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0);
+    const list = genEntriesCache.filter((e) => !q || entryHay(e).indexOf(q) >= 0);
     const set = new Set(S.genEntries || []);
     list.forEach((e) => { if (on) set.add(e.key); else set.delete(e.key); });
     S.genEntries = [...set];
@@ -11962,7 +11989,7 @@ function toggleSendEntry(key, on) {
 function setAllSendEntries(on) {
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
-    const list = sendEntryPool().filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0);
+    const list = sendEntryPool().filter((e) => !q || entryHay(e).indexOf(q) >= 0);
     const set = new Set(sendEntriesNow());
     list.forEach((e) => { if (on) set.add(e.key); else set.delete(e.key); });
     saveSendSel({ entries: [...set] });
@@ -12096,7 +12123,7 @@ function renderSendEntries() {
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
     const pool = sendEntryPool();
-    const list = onFirst(pool.filter((e) => !q || (e.title + ' ' + e.keywords).toLowerCase().indexOf(q) >= 0),
+    const list = onFirst(pool.filter((e) => !q || entryHay(e).indexOf(q) >= 0),
         (e) => picked.has(e.key));
     if (!list.length) {
         box.innerHTML = '<div class="dna-entries-empty">' +
@@ -12105,11 +12132,12 @@ function renderSendEntries() {
         renderSendInfo();
         return;
     }
-    box.innerHTML = list.map((e, ord) => sendCrowHtml({
+    const view = list.map((e) => ({ e, snip: bodyHitSnippet(e, q) }));
+    box.innerHTML = view.map(({ e, snip: sendSnip }, ord) => sendCrowHtml({
         on: picked.has(e.key),
         cbAttr: '',
         attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
-        title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : ''),
+        title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : '') + (sendSnip ? (' · 正文命中：' + sendSnip) : ''),
         nameHtml: esc(e.title) + (e.keywords ? ' <span class="dna-crow-tag">' + esc(e.keywords.split('、').slice(0, 2).join('、')) + '</span>' : ''),
         meta: e.content.length + ' 字'
     })).join('');
@@ -12552,6 +12580,7 @@ async function saveGenEntryContent(key, text) {
             /* 独立版只读：不再改写 extension_settings['st-chatu8'].worldBookList，
                避免把智绘姬的内置世界书改坏。要看改了什么，导出 JSON 自己留档。 */
             e.content = val;
+            delete e._hay;              /* 正文改了，搜索缓存必须跟着失效，否则搜不到新内容 */
             renderGenEntries();
             log('已在档案库内保存「' + e.title + '」的修改（' + val.length + ' 字），未写回智绘姬世界书');
             toast('已保存在档案库内（智绘姬世界书保持原样，不写回）');
@@ -12582,6 +12611,7 @@ async function saveGenEntryContent(key, text) {
         });
         if (!w.ok) throw new Error('写入世界书失败：HTTP ' + w.status);
         e.content = val;
+        delete e._hay;                  /* 正文改了，搜索缓存必须跟着失效 */
         renderGenEntries();
         log('已保存酒馆世界书「' + book + '」的条目「' + e.title + '」（' + val.length + ' 字）');
         toast('已存回酒馆世界书（酒馆里没变就切一下世界书页签刷一下）');
@@ -12676,7 +12706,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.1';
+const DNA_VERSION = '3.4.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15158,7 +15188,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15355,6 +15385,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.2',
+        date: '2026-12-06',
+        changes: [
+            '新增：手动生成与「发送数据」的条目搜索现在连正文一起搜。搜正文里的词也能找到条目，纯靠正文命中的那几条会附一句命中片段'
+        ]
+    },
     {
         version: '3.4.1',
         date: '2026-12-06',
@@ -15644,7 +15681,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.1';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

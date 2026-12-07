@@ -108,6 +108,9 @@ const DEFAULTS = {
     /* 「发送数据」页签：挑世界书条目，勾上的条目正文会作为【世界书数据】拼进
        自动生成（档案库记录）的提示词，位置在【剧情正文】后面。 */
     sendSource: 'st',          // st = 酒馆世界书（书 + 条目）；chatu8 = 智绘姬世界书
+    /* 「发送数据」总开关。false = 一个字都不发（勾选原样保留，下次打开还在）。
+       关掉时 currentSendWb() 直接返回空串，自动记录 / 只组装 / 测试请求三条路一起生效。 */
+    sendWbOn: true,
     /* 勾选按「档案库分库键」分别存：{ [cardKey]: { book: 世界书名, entries: ['书::uid', ...] } }。
        所以 A 角色卡（或 A 存档）勾的条目不会跑到 B 那边去，各存各的。
        book 为空 = 没手动选过，优先跟随角色卡的主世界书。 */
@@ -325,6 +328,7 @@ function loadSettings() {
     }
     /* 「发送数据」页签的选择（数据源 / 世界书 / 勾选的条目） */
     if (out.sendSource !== 'chatu8') out.sendSource = 'st';
+    out.sendWbOn = out.sendWbOn !== false;
     if (typeof out.sendBook !== 'string') out.sendBook = '';
     /* 按分库键存的勾选：{ [cardKey]: { book, entries } }，脏数据一律丢掉重来 */
     if (!out.sendSel || typeof out.sendSel !== 'object' || Array.isArray(out.sendSel)) out.sendSel = {};
@@ -8103,9 +8107,11 @@ async function runScan(opts) {
         /* 「发送数据」页签勾选的世界书条目：作为【世界书数据】接在【剧情正文】后面。
            自动记录可能在用户没打开过这一页时触发（缓存是空的），currentSendWb 会按需读一次，
            否则勾选的内容会被静默丢掉。 */
+        const wbOn = S.sendWbOn !== false;
         const wb = await currentSendWb();
         const wbCount = sendEntriesNow().length;
-        if (wb) log('带上「发送数据」勾选的世界书条目 ' + wbCount + ' 条 / ' + wb.length + ' 字');
+        if (!wbOn) log('「发送数据」总开关已关闭，这次不带世界书数据');
+        else if (wb) log('带上「发送数据」勾选的世界书条目 ' + wbCount + ' 条 / ' + wb.length + ' 字');
         else if (wbCount) log('「发送数据」勾了条目，但这次没读到内容（世界书可能被删了或改了名）', 'error');
 
         const usePreset = S.presetEnabled && presetEntries().length > 0;
@@ -10709,6 +10715,10 @@ const PANEL_HTML = `
     <div class="st-chatu8-settings-section">
       <h3><i class="fa-solid fa-share-nodes"></i> 发送数据</h3>
 
+      <div class="dna-actions">
+        <button class="st-chatu8-btn dna-proxy-btn" data-dna="sendWbOn" title="关掉后即使勾了世界书条目也不发送（勾选会保留）"><i class="fa-solid fa-share-nodes"></i><span data-dna="sendWbOnLabel">发送世界书数据</span></button>
+      </div>
+
       <div class="st-chatu8-field">
         <label>世界书来源</label>
         <select class="st-chatu8-select" data-dna="sendSource">
@@ -10859,7 +10869,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11925,6 +11935,8 @@ async function ensureSendEntries() {
 /* 组装提示词前统一取一次「发送数据」勾选的内容：
    自动记录、只组装、测试请求三条路必须拿到同一份，否则预览和真发出去的对不上。 */
 async function currentSendWb() {
+    /* 总开关关掉：一个字都不发。勾选不动，下次打开还在。 */
+    if (S.sendWbOn === false) return '';
     if (!sendEntriesNow().length) return '';
     await ensureSendEntries();
     return sendWorldDataText();
@@ -11967,6 +11979,19 @@ function sendEntryPool() {
 
 /* 计数 / 预览框：勾了什么、一共多少字，直接显示出来，
    免得勾了一堆发现太长把上下文撑爆。 */
+/* 「发送世界书数据」总开关的按钮状态：开着是绿底，关掉变回普通按钮并改文案。 */
+function renderSendWbOn() {
+    const b = document.querySelector('#dna-tab [data-dna="sendWbOn"]');
+    if (!b) return;
+    const on = S.sendWbOn !== false;
+    b.classList.toggle('is-on', on);
+    const lb = b.querySelector('[data-dna="sendWbOnLabel"]');
+    if (lb) lb.textContent = on ? '发送世界书数据' : '不发送世界书数据';
+    b.title = on
+        ? '关掉后即使勾了世界书条目也不发送（勾选会保留）'
+        : '已关闭：不会带上任何世界书数据，下面的勾选仍保留着';
+}
+
 function renderSendInfo() {
     const picked = new Set(sendEntriesNow());
     const cnt = document.querySelector('#dna-tab [data-dna="sendEntryCount"]');
@@ -11982,7 +12007,9 @@ function renderSendInfo() {
     const pv = document.querySelector('#dna-tab [data-dna="sendDataPreview"]');
     if (pv) {
         const txt = sendWorldDataText();
-        pv.value = txt || '（还没勾选条目。勾上的条目正文会作为【世界书数据】接在自动生成的【剧情正文】后面发出去。）';
+        pv.value = (S.sendWbOn === false)
+            ? '（「发送世界书数据」总开关已关闭，勾选的条目不会发出去。打开开关后这里会显示合并后的正文。）'
+            : (txt || '（还没勾选条目。勾上的条目正文会作为【世界书数据】接在自动生成的【剧情正文】后面发出去。）');
         const pvCnt = document.querySelector('#dna-tab [data-dna="sendDataCount"]');
         if (pvCnt) pvCnt.textContent = txt ? (txt.length + ' 字') : '0 字';
     }
@@ -12649,7 +12676,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.0';
+const DNA_VERSION = '3.4.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -12992,6 +13019,7 @@ function bindPanel() {
         /* 发送数据页签：回填数据源，并把「世界书数据」预览先算一次 */
         const ssSel = tab.querySelector('[data-dna="sendSource"]');
         if (ssSel) ssSel.value = S.sendSource === 'chatu8' ? 'chatu8' : 'st';
+        renderSendWbOn();
         renderSendInfo();
         renderSendBookHint();
         const pe = tab.querySelector('[data-dna="presetEnabled"]');
@@ -13455,6 +13483,13 @@ function bindPanel() {
     });
 
     /* ---------- 发送数据：世界书条目 → 【世界书数据】 ---------- */
+    tab.querySelector('[data-dna="sendWbOn"]').addEventListener('click', () => {
+        S.sendWbOn = (S.sendWbOn === false);   /* 取反：关着就打开，开着就关掉 */
+        saveSettings();
+        renderSendWbOn();
+        renderSendInfo();
+        try { dnaBanner(S.sendWbOn ? '已开启：勾选的世界书条目会一起发送' : '已关闭：本次不会发送世界书数据', 'ok', 2600); } catch (e) { /* 忽略 */ }
+    });
     tab.querySelector('[data-dna="sendSource"]').addEventListener('change', (e) => {
         S.sendSource = e.target.value === 'chatu8' ? 'chatu8' : 'st';
         saveSendSel({ entries: [] });   /* 两种来源的条目 key 不通用，换来源就清空本库勾选 */
@@ -15123,7 +15158,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15320,6 +15355,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.1',
+        date: '2026-12-06',
+        changes: [
+            '新增：「发送数据」页签加总开关。关掉后即使勾了世界书条目也不发送，勾选原样保留，重新打开即恢复'
+        ]
+    },
     {
         version: '3.4.0',
         date: '2026-12-06',
@@ -15602,7 +15644,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

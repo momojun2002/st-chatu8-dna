@@ -111,6 +111,10 @@ const DEFAULTS = {
     /* 「发送数据」总开关。false = 一个字都不发（勾选原样保留，下次打开还在）。
        关掉时 currentSendWb() 直接返回空串，自动记录 / 只组装 / 测试请求三条路一起生效。 */
     sendWbOn: true,
+    /* 「触发发送」的自定义禁词：正文里出现这些词不算命中。内置那份在 SEND_HIT_BAN 里 */
+    sendBanWords: '',
+    /* 条目禁用表：条目名称里带这些词的，不管常驻还是触发，一律不发（记忆插件批量建的条目用） */
+    sendEntryBan: '',
     /* 勾选按「档案库分库键」分别存：{ [cardKey]: { book: 世界书名, entries: ['书::uid', ...] } }。
        所以 A 角色卡（或 A 存档）勾的条目不会跑到 B 那边去，各存各的。
        book 为空 = 没手动选过，优先跟随角色卡的主世界书。 */
@@ -329,6 +333,8 @@ function loadSettings() {
     /* 「发送数据」页签的选择（数据源 / 世界书 / 勾选的条目） */
     if (out.sendSource !== 'chatu8') out.sendSource = 'st';
     out.sendWbOn = out.sendWbOn !== false;
+    out.sendBanWords = (typeof v.sendBanWords === 'string') ? v.sendBanWords : '';
+    out.sendEntryBan = (typeof v.sendEntryBan === 'string') ? v.sendEntryBan : '';
     if (typeof out.sendBook !== 'string') out.sendBook = '';
     /* 按分库键存的勾选：{ [cardKey]: { book, entries } }，脏数据一律丢掉重来 */
     if (!out.sendSel || typeof out.sendSel !== 'object' || Array.isArray(out.sendSel)) out.sendSel = {};
@@ -340,11 +346,15 @@ function loadSettings() {
         if (!books.length && typeof v.book === 'string' && v.book.trim()) books = [v.book.trim()];
         let focus = (typeof v.focus === 'string') ? v.focus : '';
         if (books.indexOf(focus) < 0) focus = '';
-        out.sendSel[k] = {
-            books,
-            focus,
-            entries: Array.isArray(v.entries) ? v.entries.filter((x) => typeof x === 'string' && x.trim()) : []
-        };
+        const isKey = (x) => typeof x === 'string' && x.trim();
+        let always = Array.isArray(v.always) ? v.always.filter(isKey) : [];
+        let filter = Array.isArray(v.filter) ? v.filter.filter(isKey) : [];
+        /* 老存档只有 entries（勾了就发）：整份当常驻，行为不变 */
+        if (!always.length && !filter.length && Array.isArray(v.entries)) always = v.entries.filter(isKey);
+        /* 同一条不能既常驻又触发，常驻优先 */
+        const aSet = new Set(always);
+        filter = filter.filter((x) => !aSet.has(x));
+        out.sendSel[k] = { books, focus, always, filter };
     }
     /* 同人资料库 / 按世界书生成：两套结构一样的用户层（内置本体是插件里的静态文件） */
     const normLib = (v, withVer) => {
@@ -4523,6 +4533,9 @@ const SEND_CROW_CSS = String.raw`
     transition:font-weight .14s,opacity .14s
 }
 #st-chatu8-settings #dna-tab .dna-crow.is-on .dna-crow-name{font-weight:500}
+/* 「发送数据」条目行的模式胶囊（常驻 / 触发）：比通用胶囊更紧凑，一行放得下两个 */
+#st-chatu8-settings #dna-tab .dna-crow .dna-sendmode{padding:2px 7px;font-size:.7rem;gap:4px;flex:0 0 auto}
+#st-chatu8-settings #dna-tab .dna-crow .dna-sendmode i{font-size:.68rem;opacity:.85}
 /* 胶囊标签：跟随 / 关键词 */
 #st-chatu8-settings #dna-tab .dna-crow-tag{
     display:inline-block;
@@ -7669,8 +7682,9 @@ async function onTestAssemble() {
         setTestField('testCleaned', cleaned);
         const origins = cardOrigins();
         const olds = pickOldRecords(cleaned, OLD_RECORD_BUDGET);
-        /* 跟真发出去的那次保持完全一致：也要带上「发送数据」勾选的世界书条目 */
-        const wb = await currentSendWb();
+        /* 跟真发出去的那次保持完全一致：也要带上「发送数据」勾选的世界书条目
+           （触发发送那些要按正文判断，所以把清洗后的正文交进去） */
+        const wb = await currentSendWb(cleaned);
         const prompt = buildRecordPrompt(cleaned, { origins, olds, wb });
         setTestField('testPrompt', previewPayload(prompt));
         const msgs = normalizeMessages(prompt);
@@ -7735,7 +7749,7 @@ async function onTestLLM() {
         const origins = cardOrigins();
         const olds = pickOldRecords(cleaned, OLD_RECORD_BUDGET);
         /* 测试请求也要带上「发送数据」勾选的世界书条目，否则测出来的结果跟真实记录不一致 */
-        const wb = await currentSendWb();
+        const wb = await currentSendWb(cleaned);
         const prompt = buildRecordPrompt(cleaned, { origins, olds, wb });
         setTestField('testPrompt', previewPayload(prompt));
         const api = resolveApi();
@@ -8108,11 +8122,13 @@ async function runScan(opts) {
            自动记录可能在用户没打开过这一页时触发（缓存是空的），currentSendWb 会按需读一次，
            否则勾选的内容会被静默丢掉。 */
         const wbOn = S.sendWbOn !== false;
-        const wb = await currentSendWb();
+        const wb = await currentSendWb(bag.text);
         const wbCount = sendEntriesNow().length;
+        const wbFiltered = sendFilterNow().length;
         if (!wbOn) log('「发送数据」总开关已关闭，这次不带世界书数据');
-        else if (wb) log('带上「发送数据」勾选的世界书条目 ' + wbCount + ' 条 / ' + wb.length + ' 字');
-        else if (wbCount) log('「发送数据」勾了条目，但这次没读到内容（世界书可能被删了或改了名）', 'error');
+        else if (wb) log('带上「发送数据」条目 ' + wbCount + ' 条 / ' + wb.length + ' 字'
+            + (wbFiltered ? ('（其中 ' + wbFiltered + ' 条是触发发送，按正文命中决定）') : ''));
+        else if (wbCount) log('「发送数据」勾了条目，但这次没读到内容（世界书可能被删了或改了名，也可能是触发发送一条都没命中正文）', 'error');
 
         const usePreset = S.presetEnabled && presetEntries().length > 0;
         log('提示词：' + (usePreset ? '上下文预设「' + activePresetName() + '」' : '插件内置 batchPrompt'));
@@ -10742,8 +10758,9 @@ const PANEL_HTML = `
         <span class="dna-entry-head-t">世界书条目 <span class="dna-count" data-dna="sendEntryCount">0 / 0</span> <span class="dna-badge" data-dna="sendEntryScope" style="display:none"></span></span>
         <span class="dna-entry-tools">
           <input type="text" class="st-chatu8-text-input dna-search" data-dna="sendEntrySearch" placeholder="搜条目…">
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryAll">全选</button>
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryNone">全不选</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryAllAlways" title="把上面筛出来的条目全设成常驻（每次都发）">全选常驻</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryAllFilter" title="把上面筛出来的条目全设成触发（正文出现才发）">全选触发</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryNone" title="全部取消，一条都不发">全不选</button>
         </span>
       </div>
       <div class="dna-entries" data-dna="sendEntryList"></div>
@@ -10755,6 +10772,26 @@ const PANEL_HTML = `
 
       <div class="dna-actions">
         <button class="st-chatu8-btn" data-dna="sendClear"><i class="fa-solid fa-eraser"></i>清空勾选</button>
+      </div>
+
+      <div class="st-chatu8-field-col">
+        <label>禁词表 <span class="dna-count" data-dna="sendBanCount"></span></label>
+        <div class="dna-hint">「触发发送」判定时，正文里出现这些词不算命中。内置的词在代码里，这里只填<b>你自己要加的</b>，用逗号、空格或换行分开都行（少于 2 个字的会被忽略）。</div>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="sendBanWords" rows="3" placeholder="比如：斗笠、竹筏、霓虹灯"></textarea>
+        <div class="dna-actions">
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBanSave"><i class="fa-solid fa-floppy-disk"></i>保存禁词</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBanReset"><i class="fa-solid fa-eraser"></i>清空自定义</button>
+        </div>
+      </div>
+
+      <div class="st-chatu8-field-col">
+        <label>条目禁用表 <span class="dna-count" data-dna="sendEntryBanCount"></span></label>
+        <div class="dna-hint">条目<b>名称</b>里带这些词的，不管常驻还是触发，一律不发送。记忆插件批量建的条目用得上（比如填 <code>tavernDB</code> 就能挡掉 tavernDB-ACU-001 这类）；不区分大小写。</div>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="sendEntryBan" rows="3" placeholder="比如：tavernDB-ACU、记忆库"></textarea>
+        <div class="dna-actions">
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryBanSave"><i class="fa-solid fa-floppy-disk"></i>保存禁用词</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendEntryBanReset"><i class="fa-solid fa-eraser"></i>清空</button>
+        </div>
       </div>
     </div>
   </div>
@@ -10869,7 +10906,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.3</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.4</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11738,7 +11775,7 @@ function toggleGenChar(key, on) {
     renderGenInfo();
 }
 
-/* 一次勾上 / 勾掉当前筛选出来的全部 */
+/* 批量设置：全选常驻 / 全选触发 / 全不选（只看当前搜出来的那些） */
 function setAllGenEntries(on) {
     const sEl = document.querySelector('#dna-tab [data-dna="genEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
@@ -11872,10 +11909,13 @@ function migrateSendSelOnce() {
     const cur = (S.sendSel[k] && typeof S.sendSel[k] === 'object') ? S.sendSel[k] : { books: [], focus: '', entries: [] };
     const books = Array.isArray(cur.books) ? cur.books.slice() : (cur.book ? [cur.book] : []);
     if (!books.length && legacyBook) books.push(legacyBook);
+    const oldEntries = (Array.isArray(cur.entries) && cur.entries.length) ? cur.entries : legacyEntries.slice();
+    const oldAlways = Array.isArray(cur.always) ? cur.always : [];
     S.sendSel[k] = {
         books,
         focus: (typeof cur.focus === 'string' && books.indexOf(cur.focus) >= 0) ? cur.focus : '',
-        entries: (Array.isArray(cur.entries) && cur.entries.length) ? cur.entries : legacyEntries.slice()
+        always: oldAlways.length ? oldAlways : oldEntries.slice(),
+        filter: Array.isArray(cur.filter) ? cur.filter : []
     };
     S.sendEntries = [];
     S.sendBook = '';
@@ -11896,12 +11936,42 @@ function sendSelOf(key) {
         let books = Array.isArray(cur.books) ? cur.books.filter((x) => typeof x === 'string' && x) : [];
         if (!books.length && typeof cur.book === 'string' && cur.book) books = [cur.book];
         const focus = (typeof cur.focus === 'string' && books.indexOf(cur.focus) >= 0) ? cur.focus : '';
-        return { books, focus, entries: Array.isArray(cur.entries) ? cur.entries : [] };
+        /* entries 是老字段，一律折进常驻，保证老存档仍然「勾了就发」 */
+        let always = Array.isArray(cur.always) ? cur.always : [];
+        let filter = Array.isArray(cur.filter) ? cur.filter : [];
+        if (!always.length && !filter.length && Array.isArray(cur.entries)) always = cur.entries.slice();
+        const aSet = new Set(always);
+        filter = filter.filter((x) => !aSet.has(x));
+        return { books, focus, always, filter };
     }
-    return { books: [], focus: '', entries: [] };
+    return { books: [], focus: '', always: [], filter: [] };
 }
 
-function sendEntriesNow() { return sendSelOf().entries; }
+/* 常驻发送：每次请求都发 */
+function sendAlwaysNow() { return sendSelOf().always; }
+/* 触发发送：正文里出现这条的关键词才发 */
+function sendFilterNow() { return sendSelOf().filter; }
+/* 勾选的全部条目（两组并集）。计数、全选、预览都按这个来。 */
+function sendEntriesNow() {
+    const st = sendSelOf();
+    return Array.from(new Set(st.always.concat(st.filter)));
+}
+/* 某条现在是什么模式：'always' / 'filter' / ''（没勾） */
+function sendModeOf(key) {
+    const st = sendSelOf();
+    if (st.always.indexOf(key) >= 0) return 'always';
+    if (st.filter.indexOf(key) >= 0) return 'filter';
+    return '';
+}
+/* 把一条设成常驻 / 触发 / 不发送。两种勾选互斥。 */
+function setSendEntryMode(key, mode) {
+    const st = sendSelOf();
+    const always = st.always.filter((k) => k !== key);
+    const filter = st.filter.filter((k) => k !== key);
+    if (mode === 'always') always.push(key);
+    else if (mode === 'filter') filter.push(key);
+    saveSendSel({ always, filter });
+}
 
 function saveSendSel(patch) {
     const k = cardKey();
@@ -11913,11 +11983,16 @@ function saveSendSel(patch) {
     let focus = (typeof p.focus === 'string') ? p.focus : cur.focus;
     if (books.indexOf(focus) < 0) focus = '';
     if (!S.sendSel || typeof S.sendSel !== 'object') S.sendSel = {};
-    S.sendSel[k] = {
-        books,
-        focus,
-        entries: Array.isArray(p.entries) ? p.entries : cur.entries
-    };
+    let always = Array.isArray(p.always) ? p.always.filter((x) => typeof x === 'string' && x) : cur.always.slice();
+    let filter = Array.isArray(p.filter) ? p.filter.filter((x) => typeof x === 'string' && x) : cur.filter.slice();
+    /* 老调用点只传 entries（语义是「全部勾上的」）：整份替换常驻，触发清空 */
+    if (Array.isArray(p.entries) && !Array.isArray(p.always) && !Array.isArray(p.filter)) {
+        always = p.entries.filter((x) => typeof x === 'string' && x);
+        filter = [];
+    }
+    const aSet = new Set(always);
+    filter = filter.filter((x) => !aSet.has(x));
+    S.sendSel[k] = { books, focus, always, filter };
     saveSettings(true);
 }
 
@@ -11961,38 +12036,188 @@ async function ensureSendEntries() {
 
 /* 组装提示词前统一取一次「发送数据」勾选的内容：
    自动记录、只组装、测试请求三条路必须拿到同一份，否则预览和真发出去的对不上。 */
-async function currentSendWb() {
+/* 一条条目该不该因为「触发发送」而跟进这一轮：
+   看它的关键词（世界书条目的触发词）有没有出现在正文里，没有关键词才退而用标题。
+   判断「这个角色出场了没有」用触发词最准；两样都没有就当作不命中——
+   宁可不发，也不要把一堆无关条目塞进上下文。 */
+/* 触发发送的判定：正文里出现的词，只要在条目的名称 / 关键词 / 内容里出现过，
+   这一条就发送。不要求写在什么固定格式里——不用冒号、不用引号、不用反复出现。
+
+   唯一做的过滤是「不看虚词」：的了是在他她它你这那…这类词，条目内容和剧情正文
+   里都必然有，算进来会让每一条都命中，「触发」就等于常驻了。 */
+const SEND_HIT_STOP = '的了是在有他她它我你这那个们不也就都和与着过很要会说来去看对把被给让向从到为以及之而其或但如因所可等再还得地呢吧啊吗哦嗯些种样么什时候上下里外前后中点个件把位';
+
+/* 禁词表：正文里出现这些常见词时，不算「对上了」。
+   不加的话，条目内容写得越细越容易被无关剧情带出来——正文写一句「她抬起眼睛」，
+   整条「角色外貌」就跟着发出去了。这里收的是身体部位、衣物器物、方位时间、颜色、
+   常见动作这类到处都在的词；角色名、地名、专有名词不在这里（它们才是要找的）。
+   自己世界里有不想禁的词（比如某个条目就该靠「北方」触发），从下面删掉即可。 */
+const SEND_HIT_BAN = new Set((
+    '眼睛|眼神|眼皮|睫毛|眼角|眼眶|瞳孔|头发|眉头|眉骨|眉毛|肤色|' +
+    '皮肤|脸色|表情|神情|嘴角|嘴唇|牙齿|下巴|额头|太阳穴|脖子|喉咙|' +
+    '锁骨|肩膀|手臂|手腕|手指|手掌|指尖|手背|胸口|后背|背后|腰上|' +
+    '腰间|膝盖|脚踝|小腿|大腿|脚掌|脚步|身影|身体|身子|外套|衣服|' +
+    '衣袖|袖子|衣角|领口|衣摆|靴子|鞋子|帽子|斗篷|披风|长袍|裙摆|' +
+    '腰带|手套|衣袋|口袋|围巾|面纱|耳环|项链|戒指|手链|发带|头巾|' +
+    '短刀|长剑|匕首|武器|弓箭|杯子|酒杯|茶杯|桌子|椅子|柜台|凳子|' +
+    '蜡烛|油灯|火把|书架|地毯|帘子|枕头|被子|木桶|酒瓶|酒壶|盘子|' +
+    '勺子|钱袋|信封|羽毛笔|钥匙|车轮|马蹄|缰绳|灯笼|雨伞|拐杖|北方|' +
+    '南方|东方|西方|上面|下面|前面|后面|里面|外面|旁边|中间|周围|' +
+    '远处|近处|门口|窗外|街上|路上|街角|角落|屋顶|天空|地上|地面|' +
+    '山头|林间|树下|岸边|桥头|巷子|院子|房间|屋中|大厅|走廊|阶梯|' +
+    '台阶|门扉|窗台|树影|阴影|雪原|山林|河边|城墙|城外|城里|镇上|' +
+    '村里|集市|码头|酒馆|客栈|时候|白天|夜里|晚上|早上|中午|傍晚|' +
+    '半夜|深夜|清晨|黎明|黄昏|午后|现在|之前|之后|以后|以前|很久|' +
+    '刚才|片刻|瞬间|须臾|之间|整夜|整日|数日|天气|下雪|下雨|风雪|' +
+    '暴雪|细雨|雾气|露水|寒风|雷声|云层|阳光|月光|太阳|月亮|星辰|' +
+    '风吹|光线|炉火|灯火|说话|开口|回答|低声|大声|声音|语气|口气|' +
+    '走路|站着|坐着|躺着|走了|来了|起来|放下|拿起|抬起|低头|抬头|' +
+    '转身|点头|摇头|回头|伸手|迈步|后退|靠近|退开|停下|驻足|起身|' +
+    '俯身|弯腰|招手|挥手|耸肩|叹气|呼吸|看着|看见|听到|听见|想起|' +
+    '记得|知道|觉得|认为|感觉|发现|皱眉|微笑|沉默|黑色|白色|灰色|' +
+    '红色|蓝色|绿色|金色|银色|棕色|深色|浅色|淡色|暗色|记忆|思绪|' +
+    '心情|情绪|念头|意识|本能|习惯|规矩|约定|承诺|谎言|真相|理由|' +
+    '借口|代价|后果|机会|运气|东西|事情|地方|样子|一点|一些|一会儿|' +
+    '已经|突然|终于|慢慢|轻轻|静静|悄悄|忽然|接着|然后|于是|所以|' +
+    '但是|不过|只是|甚至|几乎|似乎|好像|仿佛|大约|大概'
+).split('|').filter((w) => w.length >= 2));
+
+/* 内置禁词 + 用户在「发送数据」页签底部自己加的，合成一份。
+   用户那串只在改动时重新解析（同一份 set 会被 sendBodyWords 复用几百次）。 */
+let sendBanCache = { raw: null, set: null };
+function sendBanAll() {
+    const raw = String(S.sendBanWords || '');
+    if (sendBanCache.raw === raw && sendBanCache.set) return sendBanCache.set;
+    const set = new Set(SEND_HIT_BAN);
+    raw.split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim()).filter((x) => x.length >= 2).forEach((x) => set.add(x));
+    sendBanCache = { raw, set };
+    return set;
+}
+
+function sendWordOk(w, ban) {
+    if (!w || w.length < 2) return false;
+    for (let i = 0; i < w.length; i++) if (SEND_HIT_STOP.indexOf(w[i]) >= 0) return false;
+    if ((ban || sendBanAll()).has(w)) return false;
+    return true;
+}
+
+/* 正文里所有 2~6 字的候选词（去重、去虚词），长的排在前面。
+   同一段正文只切一次：自动记录 / 只组装 / 测试请求一轮里会查好几条条目。 */
+let sendBodyWordsCache = { body: '', ban: null, words: [] };
+function sendBodyWords(bodyText) {
+    const body = String(bodyText == null ? '' : bodyText);
+    if (!body) return [];
+    /* 缓存键带上禁词：用户刚在页签底部加了词，同一段正文的候选也要重算 */
+    const banRaw = String(S.sendBanWords || '');
+    if (sendBodyWordsCache.body === body && sendBodyWordsCache.ban === banRaw) return sendBodyWordsCache.words;
+    const ban = sendBanAll();
+    const set = new Set();
+    const pick = [];
+    for (let len = 6; len >= 2; len--) {
+        for (let i = 0; i + len <= body.length; i++) {
+            const w = body.slice(i, i + len);
+            if (!/^[\u4e00-\u9fa5]+$/.test(w)) continue;
+            if (!sendWordOk(w, ban)) continue;
+            if (set.has(w)) continue;
+            set.add(w);
+            pick.push(w);
+        }
+    }
+    sendBodyWordsCache = { body, ban: banRaw, words: pick };
+    return pick;
+}
+
+/* 这一条要不要跟着走：正文里出现的词，有没有在条目的名称 / 关键词 / 内容里出现过。
+   长词优先，命中一个就够。 */
+function sendEntryHitBody(e, bodyText) {
+    if (!e) return false;
+    const words = sendBodyWords(bodyText);
+    if (!words.length) return false;
+    /* 条目填了关键词就只认「名称 + 关键词」，不再看内容。
+       世界书的 key 本来就是用来标「这个条目讲什么」的，填了它说明你自己圈定了范围；
+       内容里的描述性词（北方、短刀、眼睛）不该再被当成触发条件，否则内容写得越细，
+       越容易被无关剧情带出来。没填关键词才退回看内容。 */
+    const kw = String(e.keywords || '').trim();
+    const hay = kw
+        ? ((e.title || '') + '\n' + kw)
+        : ((e.title || '') + '\n' + (e.content || ''));
+    if (!hay.trim()) return false;
+    for (const w of words) if (hay.indexOf(w) >= 0) return true;
+    return false;
+}
+
+/* 组装提示词前统一取一次「发送数据」勾选的内容。
+   bodyText 是这一轮要发出去的正文：常驻条目无条件带上，
+   触发条目只有正文里出现对应内容才带上。没传正文时触发条目一律不发（宁可少发）。 */
+async function currentSendWb(bodyText) {
     /* 总开关关掉：一个字都不发。勾选不动，下次打开还在。 */
     if (S.sendWbOn === false) return '';
-    if (!sendEntriesNow().length) return '';
+    const always = sendAlwaysNow();
+    const filter = sendFilterNow();
+    if (!always.length && !filter.length) return '';
     await ensureSendEntries();
-    return sendWorldDataText();
+    const picked = new Set(always);
+    for (const k of filter) {
+        const e = sendEntriesCache.find((x) => x.key === k);
+        if (e && sendEntryHitBody(e, bodyText)) picked.add(k);
+    }
+    if (!picked.size) return '';
+    return sendWorldDataText(picked);
 }
 
 /* 勾选的条目正文，拼成一段交给模型看的资料。没勾就返回空串（提示词里不会出现这一段）。 */
-function sendWorldDataText() {
-    const picked = new Set(sendEntriesNow());
+/* 条目禁用表：名称里带这些词的条目不发送。
+   有些记忆插件会在世界书里批量建条目（tavernDB-ACU-001 这种），一建就是几十上百条，
+   如果不拦，它们会跟着每一轮请求一起发出去。这里按名称子串匹配，不区分大小写，
+   常驻和触发两条路都先在 sendWorldDataText 里统一挡掉。 */
+let sendEntryBanCache = { raw: null, words: [] };
+function sendEntryBanWords() {
+    const raw = String(S.sendEntryBan || '');
+    if (sendEntryBanCache.raw === raw) return sendEntryBanCache.words;
+    const words = raw.split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 2);
+    sendEntryBanCache = { raw, words };
+    return words;
+}
+
+function sendEntryBanned(e) {
+    if (!e) return false;
+    const words = sendEntryBanWords();
+    if (!words.length) return false;
+    const name = String(e.title || '').toLowerCase();
+    if (!name) return false;
+    for (const w of words) if (name.indexOf(w) >= 0) return true;
+    return false;
+}
+
+function sendWorldDataText(pickedSet) {
+    const picked = (pickedSet instanceof Set) ? pickedSet : new Set(sendEntriesNow());
     if (!picked.size) return '';
-    const list = sendEntriesCache.filter((e) => picked.has(e.key));
+    const list = sendEntriesCache.filter((e) => picked.has(e.key) && !sendEntryBanned(e));
     if (!list.length) return '';
     return list.map((e) => '—— ' + e.title + ' ——\n' + String(e.content || '').trim()).join('\n\n');
 }
 
+/* 左侧勾选框：勾上默认按「常驻发送」（老行为），取消就整个不发送。
+   想改成触发发送，点右边的「触发」胶囊。 */
 function toggleSendEntry(key, on) {
-    const set = new Set(sendEntriesNow());
-    if (on) set.add(key); else set.delete(key);
-    saveSendSel({ entries: [...set] });
+    setSendEntryMode(key, on ? (sendModeOf(key) || 'always') : '');
     renderSendInfo();
 }
 
 /* 一次勾上 / 勾掉当前搜出来的全部条目（只看当前筛出来的那些，包括按书筛的） */
-function setAllSendEntries(on) {
+/* 批量设置当前筛出来的那些条目。mode：
+     'always' = 全设成常驻   'filter' = 全设成触发   '' = 全部取消 */
+function setAllSendEntries(mode) {
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
     const list = sendEntryPool().filter((e) => !q || entryHay(e).indexOf(q) >= 0);
-    const set = new Set(sendEntriesNow());
-    list.forEach((e) => { if (on) set.add(e.key); else set.delete(e.key); });
-    saveSendSel({ entries: [...set] });
+    const keys = new Set(list.map((e) => e.key));
+    const want = (mode === 'always' || mode === 'filter') ? mode : '';
+    let always = sendAlwaysNow().filter((k) => !keys.has(k));
+    let filter = sendFilterNow().filter((k) => !keys.has(k));
+    if (want === 'always') always = always.concat(Array.from(keys));
+    else if (want === 'filter') filter = filter.concat(Array.from(keys));
+    saveSendSel({ always, filter });
     renderSendEntries();
 }
 
@@ -12019,6 +12244,29 @@ function renderSendWbOn() {
         : '已关闭：不会带上任何世界书数据，下面的勾选仍保留着';
 }
 
+/* 禁词表：把用户自己加的那些填进框里，顺便报一下内置条数 */
+function renderSendBan() {
+    const ta = document.querySelector('#dna-tab [data-dna="sendBanWords"]');
+    if (ta && ta.value !== String(S.sendBanWords || '')) ta.value = String(S.sendBanWords || '');
+    const cnt = document.querySelector('#dna-tab [data-dna="sendBanCount"]');
+    if (cnt) {
+        const mine = String(S.sendBanWords || '').split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim()).filter((x) => x.length >= 2).length;
+        cnt.textContent = '内置 ' + SEND_HIT_BAN.size + ' 条' + (mine ? (' · 你加了 ' + mine + ' 条') : '');
+    }
+}
+
+/* 条目禁用表：回填 + 报一下当前挡掉了多少条 */
+function renderSendEntryBan() {
+    const ta = document.querySelector('#dna-tab [data-dna="sendEntryBan"]');
+    if (ta && ta.value !== String(S.sendEntryBan || '')) ta.value = String(S.sendEntryBan || '');
+    const cnt = document.querySelector('#dna-tab [data-dna="sendEntryBanCount"]');
+    if (!cnt) return;
+    const words = sendEntryBanWords();
+    if (!words.length) { cnt.textContent = ''; return; }
+    const blocked = sendEntriesCache.filter((e) => sendEntryBanned(e)).length;
+    cnt.textContent = words.length + ' 个禁用词' + (blocked ? (' · 已挡掉 ' + blocked + ' 条') : '');
+}
+
 function renderSendInfo() {
     const picked = new Set(sendEntriesNow());
     const cnt = document.querySelector('#dna-tab [data-dna="sendEntryCount"]');
@@ -12034,9 +12282,16 @@ function renderSendInfo() {
     const pv = document.querySelector('#dna-tab [data-dna="sendDataPreview"]');
     if (pv) {
         const txt = sendWorldDataText();
+        const aN = sendAlwaysNow().length;
+        const fN = sendFilterNow().length;
+        let hint = '';
+        if (fN) hint = '\n\n（已勾选：常驻发送 ' + aN + ' 条 / 触发发送 ' + fN + ' 条。触发发送的条目只有正文里出现它的内容时才会真的发出去，上面显示的是全部勾选合起来的样子。）';
+        /* 勾了但被「条目禁用表」挡掉的，必须说出来，否则用户看着勾选还在却发不出去会以为坏了 */
+        const bannedN = sendEntriesCache.filter((e) => sendEntryBanned(e)).length;
+        if (bannedN) hint += '\n\n（另有 ' + bannedN + ' 条命中「条目禁用表」，不管常驻还是触发都不会发出去，上面也看不到它们。）';
         pv.value = (S.sendWbOn === false)
             ? '（「发送世界书数据」总开关已关闭，勾选的条目不会发出去。打开开关后这里会显示合并后的正文。）'
-            : (txt || '（还没勾选条目。勾上的条目正文会作为【世界书数据】接在自动生成的【剧情正文】后面发出去。）');
+            : ((txt || '（还没勾选条目。勾上的条目正文会作为【世界书数据】接在自动生成的【剧情正文】后面发出去。）') + hint);
         const pvCnt = document.querySelector('#dna-tab [data-dna="sendDataCount"]');
         if (pvCnt) pvCnt.textContent = txt ? (txt.length + ' 字') : '0 字';
     }
@@ -12066,14 +12321,19 @@ function renderSendBookHint() {
 
 /* 发送数据页的紧凑勾选行（参考智绘姬那边的列表尺寸：一行 30px、15px 方框、0.8rem 字）。
    比通用条目行矮一半，世界书几十本 / 条目几百条时不用滚半天。 */
+/* 条目行：左侧勾选框（发送 / 不发送）+ 右侧两个互斥的模式胶囊。
+   常驻发送 = 每次都带；触发发送 = 正文里出现这条的关键词才带。 */
 function sendCrowHtml(o) {
     const x = o || {};
-    const cls = 'dna-crow' + (x.on ? ' is-on' : '') + (x.focus ? ' is-focus' : '');
+    const mode = x.mode || '';
+    const cls = 'dna-crow' + (mode ? ' is-on' : '') + (x.focus ? ' is-focus' : '');
     return '<div class="' + cls + '"' + (x.attr ? ' ' + x.attr : '') + '>'
-        + '<input type="checkbox" class="dna-crow-cb"' + (x.on ? ' checked' : '')
+        + '<input type="checkbox" class="dna-crow-cb"' + (mode ? ' checked' : '')
         + (x.cbAttr ? ' ' + x.cbAttr : '') + '>'
         + '<span class="dna-crow-name" title="' + esc(x.title || '') + '">' + (x.nameHtml || '') + '</span>'
         + (x.meta ? '<span class="dna-crow-meta">' + esc(x.meta) + '</span>' : '')
+        + '<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'always' ? ' is-on' : '') + '" data-sendmode="always" title="常驻发送：每次请求都带上这条"><i class="fa-solid fa-thumbtack"></i>常驻</button>'
+        + '<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'filter' ? ' is-on' : '') + '" data-sendmode="filter" title="触发发送：正文里出现这条的内容才带上"><i class="fa-solid fa-bolt"></i>触发</button>'
         + '</div>';
 }
 
@@ -12135,6 +12395,7 @@ function renderSendEntries() {
     const view = list.map((e) => ({ e, snip: bodyHitSnippet(e, q) }));
     box.innerHTML = view.map(({ e, snip: sendSnip }, ord) => sendCrowHtml({
         on: picked.has(e.key),
+        mode: sendModeOf(e.key),
         cbAttr: '',
         attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
         title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : '') + (sendSnip ? (' · 正文命中：' + sendSnip) : ''),
@@ -12581,6 +12842,8 @@ async function saveGenEntryContent(key, text) {
                避免把智绘姬的内置世界书改坏。要看改了什么，导出 JSON 自己留档。 */
             e.content = val;
             delete e._hay;              /* 正文改了，搜索缓存必须跟着失效，否则搜不到新内容 */
+            delete e._names;            /* 名字候选也是从正文里认的，一起重算 */
+            delete e._hitWords;
             renderGenEntries();
             log('已在档案库内保存「' + e.title + '」的修改（' + val.length + ' 字），未写回智绘姬世界书');
             toast('已保存在档案库内（智绘姬世界书保持原样，不写回）');
@@ -12612,6 +12875,8 @@ async function saveGenEntryContent(key, text) {
         if (!w.ok) throw new Error('写入世界书失败：HTTP ' + w.status);
         e.content = val;
         delete e._hay;                  /* 正文改了，搜索缓存必须跟着失效 */
+        delete e._names;                /* 名字候选也是从正文里认的，一起重算 */
+        delete e._hitWords;
         renderGenEntries();
         log('已保存酒馆世界书「' + book + '」的条目「' + e.title + '」（' + val.length + ' 字）');
         toast('已存回酒馆世界书（酒馆里没变就切一下世界书页签刷一下）');
@@ -12706,7 +12971,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.3';
+const DNA_VERSION = '3.4.4';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13061,6 +13326,8 @@ function bindPanel() {
         const ssSel = tab.querySelector('[data-dna="sendSource"]');
         if (ssSel) ssSel.value = S.sendSource === 'chatu8' ? 'chatu8' : 'st';
         renderSendWbOn();
+        renderSendBan();
+        renderSendEntryBan();
         renderSendInfo();
         renderSendBookHint();
         const pe = tab.querySelector('[data-dna="presetEnabled"]');
@@ -13584,8 +13851,44 @@ function bindPanel() {
     });
     tab.querySelector('[data-dna="sendReload"]').addEventListener('click', () => loadSendSource());
     tab.querySelector('[data-dna="sendEntrySearch"]').addEventListener('input', () => renderSendEntries());
-    tab.querySelector('[data-dna="sendEntryAll"]').addEventListener('click', () => setAllSendEntries(true));
-    tab.querySelector('[data-dna="sendEntryNone"]').addEventListener('click', () => setAllSendEntries(false));
+    tab.querySelector('[data-dna="sendBanSave"]').addEventListener('click', () => {
+        const ta = tab.querySelector('[data-dna="sendBanWords"]');
+        S.sendBanWords = String((ta && ta.value) || '');
+        sendBanCache = { raw: null, set: null };   /* 强制下次判定重算 */
+        saveSettings(true);
+        renderSendBan();
+        dnaBanner('禁词已保存', 'ok', 2000);
+        log('「发送数据」自定义禁词已更新：' + (sendBanAll().size - SEND_HIT_BAN.size) + ' 条');
+    });
+    tab.querySelector('[data-dna="sendEntryBanSave"]').addEventListener('click', () => {
+        const ta = tab.querySelector('[data-dna="sendEntryBan"]');
+        S.sendEntryBan = String((ta && ta.value) || '');
+        sendEntryBanCache = { raw: null, words: [] };
+        saveSettings(true);
+        renderSendEntryBan();
+        renderSendInfo();
+        dnaBanner('条目禁用表已保存', 'ok', 2000);
+        log('「发送数据」条目禁用表已更新：' + sendEntryBanWords().length + ' 个词'
+            + '（当前挡掉 ' + sendEntriesCache.filter((e) => sendEntryBanned(e)).length + ' 条）');
+    });
+    tab.querySelector('[data-dna="sendEntryBanReset"]').addEventListener('click', () => {
+        S.sendEntryBan = '';
+        sendEntryBanCache = { raw: null, words: [] };
+        saveSettings(true);
+        renderSendEntryBan();
+        renderSendInfo();
+        dnaBanner('条目禁用表已清空', 'ok', 2000);
+    });
+    tab.querySelector('[data-dna="sendBanReset"]').addEventListener('click', () => {
+        S.sendBanWords = '';
+        sendBanCache = { raw: null, set: null };
+        saveSettings(true);
+        renderSendBan();
+        dnaBanner('已清空自定义禁词（内置那份不受影响）', 'ok', 2400);
+    });
+    tab.querySelector('[data-dna="sendEntryAllAlways"]').addEventListener('click', () => setAllSendEntries('always'));
+    tab.querySelector('[data-dna="sendEntryAllFilter"]').addEventListener('click', () => setAllSendEntries('filter'));
+    tab.querySelector('[data-dna="sendEntryNone"]').addEventListener('click', () => setAllSendEntries(''));
     tab.querySelector('[data-dna="sendClear"]').addEventListener('click', () => {
         saveSendSel({ entries: [] });
         renderSendEntries();
@@ -13599,6 +13902,19 @@ function bindPanel() {
         row.classList.toggle('is-on', !!cb.checked);
         toggleSendEntry(row.dataset.sendentry, !!cb.checked);
         onTopRows(row.parentNode);
+    });
+    /* 模式胶囊：点「常驻」或「触发」切换，再点一次同一个就取消勾选 */
+    tab.querySelector('[data-dna="sendEntryList"]').addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('[data-sendmode]') : null;
+        if (!b) return;
+        const row = b.closest('[data-sendentry]');
+        if (!row) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const key = row.dataset.sendentry;
+        const want = b.dataset.sendmode === 'filter' ? 'filter' : 'always';
+        setSendEntryMode(key, sendModeOf(key) === want ? '' : want);
+        renderSendEntries();
     });
     tab.querySelector('[data-dna="genCharSearch"]').addEventListener('input', () => renderGenChars());
     tab.querySelector('[data-dna="genCharAll"]').addEventListener('click', () => setAllGenChars(true));
@@ -15199,7 +15515,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15396,6 +15712,16 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.4',
+        date: '2026-12-06',
+        changes: [
+            '新增：条目两种勾选。常驻发送每次必发；触发发送只在正文出现对应内容时才发，勾选换回来还是原样',
+            '新增：全选拆成「全选常驻 / 全选触发 / 全不选」，可以一批一批地设，不用逐条点',
+            '新增：禁词表。正文里出现常见词不算命中，内置 322 条；「发送数据」页签底部可以自己再加',
+            '新增：条目禁用表。条目名称里带这些词的（如记忆插件建的 tavernDB-ACU-001），不管常驻还是触发都不发送'
+        ]
+    },
     {
         version: '3.4.3',
         date: '2026-12-06',
@@ -15699,7 +16025,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.3';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.4';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

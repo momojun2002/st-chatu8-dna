@@ -3940,6 +3940,9 @@ dialog.dna-modal-mask::backdrop {
     transition:font-weight .14s,opacity .14s
 }
 #st-chatu8-settings #dna-tab .dna-crow.is-on .dna-crow-name{font-weight:500}
+/* 「发送数据」条目行的模式胶囊（常驻 / 筛选）：比通用胶囊更紧凑，一行放得下两个 */
+#st-chatu8-settings #dna-tab .dna-crow .dna-sendmode{padding:2px 7px;font-size:.7rem;gap:4px;flex:0 0 auto}
+#st-chatu8-settings #dna-tab .dna-crow .dna-sendmode i{font-size:.68rem;opacity:.85}
 /* 胶囊标签：跟随 / 关键词 */
 #st-chatu8-settings #dna-tab .dna-crow-tag{
     display:inline-block;

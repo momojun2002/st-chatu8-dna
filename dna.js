@@ -333,8 +333,8 @@ function loadSettings() {
     /* 「发送数据」页签的选择（数据源 / 世界书 / 勾选的条目） */
     if (out.sendSource !== 'chatu8') out.sendSource = 'st';
     out.sendWbOn = out.sendWbOn !== false;
-    out.sendBanWords = (typeof v.sendBanWords === 'string') ? v.sendBanWords : '';
-    out.sendEntryBan = (typeof v.sendEntryBan === 'string') ? v.sendEntryBan : '';
+    out.sendBanWords = (typeof out.sendBanWords === 'string') ? out.sendBanWords : '';
+    out.sendEntryBan = (typeof out.sendEntryBan === 'string') ? out.sendEntryBan : '';
     if (typeof out.sendBook !== 'string') out.sendBook = '';
     /* 按分库键存的勾选：{ [cardKey]: { book, entries } }，脏数据一律丢掉重来 */
     if (!out.sendSel || typeof out.sendSel !== 'object' || Array.isArray(out.sendSel)) out.sendSel = {};
@@ -10906,7 +10906,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.4</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.5</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12971,7 +12971,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.4';
+const DNA_VERSION = '3.4.5';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15515,7 +15515,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.4 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.5 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15712,6 +15712,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.5',
+        date: '2026-12-06',
+        changes: [
+            '修复：读取设置时写错一个变量名，导致档案库一加载就报「v is not defined」、扩展装不上'
+        ]
+    },
     {
         version: '3.4.4',
         date: '2026-12-06',
@@ -16025,7 +16032,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.4';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.5';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

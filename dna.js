@@ -10776,11 +10776,11 @@ const PANEL_HTML = `
 
       <div class="st-chatu8-field-col">
         <label>禁词表 <span class="dna-count" data-dna="sendBanCount"></span></label>
-        <div class="dna-hint">「触发发送」判定时，正文里出现这些词不算命中。内置的词在代码里，这里只填<b>你自己要加的</b>，用逗号、空格或换行分开都行（少于 2 个字的会被忽略）。</div>
-        <textarea class="st-chatu8-textarea dna-mono" data-dna="sendBanWords" rows="3" placeholder="比如：斗笠、竹筏、霓虹灯"></textarea>
+        <div class="dna-hint">「触发发送」判定时，正文里出现这些词不算命中。下面是<b>完整的列表</b>——内置的那份已经展开好了，你可以随手删掉不要的、添上自己需要的，用逗号、顿号、空格或换行分开都行（少于 2 个字的会被忽略）。改坏了点「恢复内置默认」就能还原。</div>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="sendBanWords" rows="7"></textarea>
         <div class="dna-actions">
           <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBanSave"><i class="fa-solid fa-floppy-disk"></i>保存禁词</button>
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBanReset"><i class="fa-solid fa-eraser"></i>清空自定义</button>
+          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBanReset" title="丢掉你改过的，还原成内置那份"><i class="fa-solid fa-rotate-left"></i>恢复内置默认</button>
         </div>
       </div>
 
@@ -10906,7 +10906,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.5</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.6</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12084,12 +12084,17 @@ const SEND_HIT_BAN = new Set((
 
 /* 内置禁词 + 用户在「发送数据」页签底部自己加的，合成一份。
    用户那串只在改动时重新解析（同一份 set 会被 sendBodyWords 复用几百次）。 */
+/* 内置那份（SEND_HIT_BAN）只是出厂默认值：
+     - 用户没动过（sendBanWords 为空）→ 直接用内置
+     - 用户编辑并保存过 → 完全按他那份来，内置不再往里掺
+   这样他才能把不想要的内置词删掉。想还原就点「恢复内置默认」。 */
 let sendBanCache = { raw: null, set: null };
 function sendBanAll() {
     const raw = String(S.sendBanWords || '');
     if (sendBanCache.raw === raw && sendBanCache.set) return sendBanCache.set;
-    const set = new Set(SEND_HIT_BAN);
-    raw.split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim()).filter((x) => x.length >= 2).forEach((x) => set.add(x));
+    const set = new Set();
+    const src = raw.trim() ? raw : Array.from(SEND_HIT_BAN).join('、');
+    src.split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim()).filter((x) => x.length >= 2).forEach((x) => set.add(x));
     sendBanCache = { raw, set };
     return set;
 }
@@ -12246,12 +12251,14 @@ function renderSendWbOn() {
 
 /* 禁词表：把用户自己加的那些填进框里，顺便报一下内置条数 */
 function renderSendBan() {
+    const raw = String(S.sendBanWords || '');
     const ta = document.querySelector('#dna-tab [data-dna="sendBanWords"]');
-    if (ta && ta.value !== String(S.sendBanWords || '')) ta.value = String(S.sendBanWords || '');
+    const text = raw.trim() ? raw : Array.from(SEND_HIT_BAN).join('、');
+    if (ta && ta.value !== text) ta.value = text;
     const cnt = document.querySelector('#dna-tab [data-dna="sendBanCount"]');
     if (cnt) {
-        const mine = String(S.sendBanWords || '').split(/[\s,，、;；\n\r\/|]+/).map((x) => x.trim()).filter((x) => x.length >= 2).length;
-        cnt.textContent = '内置 ' + SEND_HIT_BAN.size + ' 条' + (mine ? (' · 你加了 ' + mine + ' 条') : '');
+        const n = sendBanAll().size;
+        cnt.textContent = n + ' 条' + (raw.trim() ? '（已改成你自己的）' : '（内置默认）');
     }
 }
 
@@ -12971,7 +12978,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.5';
+const DNA_VERSION = '3.4.6';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13857,8 +13864,8 @@ function bindPanel() {
         sendBanCache = { raw: null, set: null };   /* 强制下次判定重算 */
         saveSettings(true);
         renderSendBan();
-        dnaBanner('禁词已保存', 'ok', 2000);
-        log('「发送数据」自定义禁词已更新：' + (sendBanAll().size - SEND_HIT_BAN.size) + ' 条');
+        dnaBanner('禁词已保存：' + sendBanAll().size + ' 条', 'ok', 2000);
+        log('「发送数据」禁词表已更新为 ' + sendBanAll().size + ' 条（内置默认为 ' + SEND_HIT_BAN.size + ' 条）');
     });
     tab.querySelector('[data-dna="sendEntryBanSave"]').addEventListener('click', () => {
         const ta = tab.querySelector('[data-dna="sendEntryBan"]');
@@ -13884,7 +13891,7 @@ function bindPanel() {
         sendBanCache = { raw: null, set: null };
         saveSettings(true);
         renderSendBan();
-        dnaBanner('已清空自定义禁词（内置那份不受影响）', 'ok', 2400);
+        dnaBanner('已恢复成内置的 ' + SEND_HIT_BAN.size + ' 条禁词', 'ok', 2400);
     });
     tab.querySelector('[data-dna="sendEntryAllAlways"]').addEventListener('click', () => setAllSendEntries('always'));
     tab.querySelector('[data-dna="sendEntryAllFilter"]').addEventListener('click', () => setAllSendEntries('filter'));
@@ -15515,7 +15522,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.5 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15712,6 +15719,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.6',
+        date: '2026-12-08',
+        changes: [
+            '优化：禁词表改成整份可编辑。内置的 322 条直接展开在输入框里，随手删改，改坏了点「恢复内置默认」还原'
+        ]
+    },
     {
         version: '3.4.5',
         date: '2026-12-06',
@@ -16032,7 +16046,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.5';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.6';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

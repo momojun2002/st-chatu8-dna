@@ -1001,6 +1001,15 @@ function saveRecord(profile, floor) {
         rec[k] = profile[k] || '';
         /* 别称只增不减：老档案里记下的小名，AI 这轮没提到也不能丢 */
         if (old && k === ALIAS_FIELD) rec[k] = aliasMerge(old[k], rec[k]);
+        /* 同人标签同理，而且是外部数据：AI 这轮没给（空值或「无」这类占位写法）
+           就保留老值，绝不清空。要给就给新的；想清空请手动编辑
+           （手改会直接写入，不走这条合并逻辑）。 */
+        if (old && k === RANOBE_TAG_FIELD) {
+            const tagNow = String(rec[k] || '').trim();
+            if (!tagNow || RANOBE_TAG_PLACEHOLDER.test(tagNow)) {
+                rec[k] = String(old[k] == null ? '' : old[k]);
+            }
+        }
         /* 这个字段被锁住 → 一律照抄老值。老值是空的就保持空：
            以前要求"老值非空"才锁，结果是空字段锁了照样能被 AI 填进去 */
         if (old && fieldLocked(name, k)) rec[k] = String(old[k] == null ? '' : old[k]);
@@ -6960,6 +6969,13 @@ function enforceOneCurrent(base, keepName) {
    ② 正文里提到别称也算这个角色出场（发送数据、形态切换都用它判定）；
    ③ 发送 DNA 时别称跟着档案一起发出去，让模型知道「明明」就是「王明」。 */
 const ALIAS_FIELD = '别称';
+/* 同人标签（danbooru 之类的外部标签）属于"外部数据"：AI 这轮没输出、或写法不一致，
+   不代表这条档案该丢掉标签。保存时空值一律保留旧值，避免自动更新把标签清空。 */
+const RANOBE_TAG_FIELD = '同人标签';
+/* AI 判不出出处时，按提示词的要求会写「无」而不是留空。那不是空字符串，
+   只判空挡不住它——会把原来真的 tag 冲掉，看起来就是"标签被清空了"。
+   下面这些占位写法一律当空处理，保留老值。真的 tag 是英文，不会撞上。 */
+const RANOBE_TAG_PLACEHOLDER = /^(无|没有|暂无|未知|不确定|不详|待定|未知标签|无标签|n\/?a|none|null|nil|-+|—+|\?+)$/i;
 const ALIAS_SEP = '、';
 
 /* 关系 / 职业这类"谁都能是"的称呼，不能当别称用。
@@ -10906,7 +10922,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.6</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.7</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12978,7 +12994,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.6';
+const DNA_VERSION = '3.4.7';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15522,7 +15538,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15719,6 +15735,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.7',
+        date: '2026-12-08',
+        changes: [
+            '修复：AI 这轮判不出出处会写「无」，把档案里原有的同人标签冲掉；现在「无」这类占位写法不再覆盖已有标签'
+        ]
+    },
     {
         version: '3.4.6',
         date: '2026-12-08',
@@ -16046,7 +16069,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.6';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.7';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

@@ -4565,6 +4565,33 @@ const SEND_CROW_CSS = String.raw`
 #st-chatu8-settings #dna-tab .dna-crow.is-focus .dna-crow-tag{background:rgba(74,144,226,.22)}
 /* 发送数据的工具条：搜索框吃掉剩余宽度，四个图标按钮紧凑排一行 */
 #st-chatu8-settings #dna-tab .dna-send-tools{align-items:center;gap:6px;margin-bottom:6px}
+/* 世界书那行：搜索框独占一行，下面四个操作按钮等分成四个方格 */
+#st-chatu8-settings #dna-tab .dna-send-bookbtns{
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:6px;
+    margin:0 0 10px
+}
+#st-chatu8-settings #dna-tab .dna-send-bookbtns .st-chatu8-btn{
+    height:30px;
+    padding:0 2px;
+    font-size:.72rem;
+    border-radius:7px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis
+}
+/* 手机上也保持一排四个：只缩字号和间距，不折行 */
+#st-chatu8-settings #dna-tab.dna-mobile .dna-send-bookbtns{gap:4px}
+#st-chatu8-settings #dna-tab.dna-mobile .dna-send-bookbtns .st-chatu8-btn{
+    height:29px;
+    font-size:.66rem;
+    padding:0 1px;
+    letter-spacing:-.2px
+}
 #st-chatu8-settings #dna-tab .dna-send-tools .dna-search{flex:1 1 130px;width:auto;max-width:none;min-width:0}
 #st-chatu8-settings #dna-tab .dna-send-tools .st-chatu8-btn{
     flex:0 0 auto;
@@ -4582,6 +4609,50 @@ const SEND_CROW_CSS = String.raw`
     font-size:.7rem;
     opacity:.5;
     font-variant-numeric:tabular-nums
+}
+/* 条目区按世界书分组：组头是一整条可点区域，展开才渲染里面的条目 */
+#st-chatu8-settings #dna-tab .dna-send-group{
+    margin:0 0 6px;
+    border:1px solid var(--st-chatu8-border-color, rgba(128,128,128,.28));
+    border-radius:8px;
+    overflow:hidden
+}
+#st-chatu8-settings #dna-tab .dna-send-group:last-child{margin-bottom:0}
+#st-chatu8-settings #dna-tab .dna-send-group-hd{
+    display:flex;
+    align-items:center;
+    gap:7px;
+    padding:7px 10px;
+    cursor:pointer;
+    user-select:none;
+    font-size:.78rem;
+    line-height:1.3
+}
+#st-chatu8-settings #dna-tab .dna-send-group-hd:hover{background:rgba(128,128,128,.12)}
+#st-chatu8-settings #dna-tab .dna-send-group-arrow{
+    font-size:.62rem;
+    opacity:.55;
+    transition:transform .15s ease;
+    flex:0 0 auto
+}
+#st-chatu8-settings #dna-tab .dna-send-group.is-open .dna-send-group-arrow{transform:rotate(90deg)}
+#st-chatu8-settings #dna-tab .dna-send-group-name{
+    flex:1 1 auto;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-weight:600
+}
+#st-chatu8-settings #dna-tab .dna-send-group-cnt{
+    flex:0 0 auto;
+    font-size:.68rem;
+    opacity:.62;
+    font-variant-numeric:tabular-nums
+}
+#st-chatu8-settings #dna-tab .dna-send-group-bd{
+    padding:5px 7px 7px;
+    border-top:1px solid var(--st-chatu8-border-color, rgba(128,128,128,.2))
 }
 `;
 const RANOBE_VIEW_CSS = String.raw`
@@ -10762,10 +10833,12 @@ const PANEL_HTML = `
         <label>世界书（可多选）<span class="dna-count" data-dna="sendBookCount">0 本</span></label>
         <div class="dna-inline-row dna-send-tools">
           <input type="text" class="st-chatu8-text-input dna-search" data-dna="sendBookSearch" placeholder="搜世界书…">
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookAll" title="把所有世界书都选上"><i class="fa-solid fa-check-double"></i></button>
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookNone" title="一本都不选"><i class="fa-solid fa-eraser"></i></button>
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendBookFollow" title="清掉手动选择，回到跟随角色卡的主世界书"><i class="fa-solid fa-user-check"></i></button>
-          <button class="st-chatu8-btn dna-btn-sm" data-dna="sendReload" title="重新读取世界书"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div class="dna-send-bookbtns">
+          <button class="st-chatu8-btn" data-dna="sendBookAll" title="列表里的世界书全部选上">全选</button>
+          <button class="st-chatu8-btn" data-dna="sendBookNone" title="一本书都不选，勾选的条目也一起清掉">取消全选</button>
+          <button class="st-chatu8-btn" data-dna="sendBookFollow" title="清掉手动选择，改成跟着当前角色卡的主世界书">跟随</button>
+          <button class="st-chatu8-btn" data-dna="sendReload" title="重新读一遍世界书和条目（在酒馆里改过之后用）">重新读取</button>
         </div>
         <div class="dna-entries" data-dna="sendBookList"></div>
       </div>
@@ -10922,7 +10995,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.7</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.13</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12349,14 +12422,21 @@ function renderSendBookHint() {
 function sendCrowHtml(o) {
     const x = o || {};
     const mode = x.mode || '';
-    const cls = 'dna-crow' + (mode ? ' is-on' : '') + (x.focus ? ' is-focus' : '');
+    /* 勾选状态有两个来源：条目列表看 mode（常驻/触发），世界书列表没有 mode、只看 on。
+       以前这里只认 mode，世界书那排就永远打不上勾。 */
+    const checked = !!mode || !!x.on;
+    /* 常驻/触发是"条目"的模式，世界书那边只勾读哪几本，不渲染这两个胶囊 */
+    const withMode = x.modeBtns !== false;
+    const cls = 'dna-crow' + (checked ? ' is-on' : '') + (x.focus ? ' is-focus' : '');
     return '<div class="' + cls + '"' + (x.attr ? ' ' + x.attr : '') + '>'
-        + '<input type="checkbox" class="dna-crow-cb"' + (mode ? ' checked' : '')
+        + '<input type="checkbox" class="dna-crow-cb"' + (checked ? ' checked' : '')
         + (x.cbAttr ? ' ' + x.cbAttr : '') + '>'
         + '<span class="dna-crow-name" title="' + esc(x.title || '') + '">' + (x.nameHtml || '') + '</span>'
         + (x.meta ? '<span class="dna-crow-meta">' + esc(x.meta) + '</span>' : '')
-        + '<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'always' ? ' is-on' : '') + '" data-sendmode="always" title="常驻发送：每次请求都带上这条"><i class="fa-solid fa-thumbtack"></i>常驻</button>'
-        + '<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'filter' ? ' is-on' : '') + '" data-sendmode="filter" title="触发发送：正文里出现这条的内容才带上"><i class="fa-solid fa-bolt"></i>触发</button>'
+        + (withMode
+            ? ('<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'always' ? ' is-on' : '') + '" data-sendmode="always" title="常驻发送：每次请求都带上这条"><i class="fa-solid fa-thumbtack"></i>常驻</button>'
+                + '<button type="button" class="dna-grp-chip dna-sendmode' + (mode === 'filter' ? ' is-on' : '') + '" data-sendmode="filter" title="触发发送：正文里出现这条的内容才带上"><i class="fa-solid fa-bolt"></i>触发</button>')
+            : '')
         + '</div>';
 }
 
@@ -12393,10 +12473,34 @@ function renderSendBookList(names, target) {
         focus: st.focus === n,
         cbAttr: 'data-sendbook="' + esc(n) + '"',
         attr: 'data-sendbookrow="' + esc(n) + '" data-ord="' + ord + '"',
+        modeBtns: false,
         title: n + ('' + (follow && sel.has(n) ? '（跟随角色卡）' : '')) + (st.focus === n ? '（只看这本，再点一次回到全部）' : '（点书名只看这本）'),
         nameHtml: esc(n) + ((follow && sel.has(n)) ? ' <span class="dna-crow-tag">跟随</span>' : ''),
         meta: ''
     })).join('');
+}
+
+/* 条目区按世界书分组折叠：一次选好几本书时条目动辄几千条，全铺开又卡又难找。
+   现在默认只画每本书的组头，点开哪本才渲染哪本的条目（搜索时自动全展开）。 */
+let sendOpenBooks = new Set();
+
+function sendBookOfKey(key) {
+    const k = String(key || '');
+    const i = k.lastIndexOf('::');
+    return i > 0 ? k.slice(0, i) : k;
+}
+
+function sendEntryRowHtml(e, picked, q, ord) {
+    const snip = bodyHitSnippet(e, q);
+    return sendCrowHtml({
+        on: picked.has(e.key),
+        mode: sendModeOf(e.key),
+        cbAttr: '',
+        attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
+        title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : '') + (snip ? (' · 正文命中：' + snip) : ''),
+        nameHtml: esc(e.title) + (e.keywords ? ' <span class="dna-crow-tag">' + esc(e.keywords.split('、').slice(0, 2).join('、')) + '</span>' : ''),
+        meta: e.content.length + ' 字'
+    });
 }
 
 function renderSendEntries() {
@@ -12406,25 +12510,44 @@ function renderSendEntries() {
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
     const pool = sendEntryPool();
-    const list = onFirst(pool.filter((e) => !q || entryHay(e).indexOf(q) >= 0),
-        (e) => picked.has(e.key));
-    if (!list.length) {
+    const matched = pool.filter((e) => !q || entryHay(e).indexOf(q) >= 0);
+    if (!matched.length) {
         box.innerHTML = '<div class="dna-entries-empty">' +
             (pool.length ? '没有匹配的条目'
                 : (sendEntriesCache.length ? '这本书里没有条目，或者条目的正文是空的' : '这里没有可选的条目')) + '</div>';
         renderSendInfo();
         return;
     }
-    const view = list.map((e) => ({ e, snip: bodyHitSnippet(e, q) }));
-    box.innerHTML = view.map(({ e, snip: sendSnip }, ord) => sendCrowHtml({
-        on: picked.has(e.key),
-        mode: sendModeOf(e.key),
-        cbAttr: '',
-        attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
-        title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : '') + (sendSnip ? (' · 正文命中：' + sendSnip) : ''),
-        nameHtml: esc(e.title) + (e.keywords ? ' <span class="dna-crow-tag">' + esc(e.keywords.split('、').slice(0, 2).join('、')) + '</span>' : ''),
-        meta: e.content.length + ' 字'
-    })).join('');
+    /* 按世界书分组，顺序照条目池里首次出现的顺序（也就是选书时的顺序） */
+    const groups = new Map();
+    for (const e of matched) {
+        const b = sendBookOfKey(e.key);
+        if (!groups.has(b)) groups.set(b, []);
+        groups.get(b).push(e);
+    }
+    const single = groups.size === 1;
+    const forceOpen = !!q || single;   /* 只有一本书时没必要折 */
+    const parts = [];
+    for (const [book, arr] of groups) {
+        const open = forceOpen || sendOpenBooks.has(book);
+        const onCnt = arr.filter((e) => picked.has(e.key)).length;
+        parts.push('<div class="dna-send-group' + (open ? ' is-open' : '') + '">');
+        parts.push('<div class="dna-send-group-hd" data-sendgrouptoggle="' + esc(book) + '"'
+            + ' title="' + (open ? '收起' : '展开') + '这本世界书的 ' + arr.length + ' 条条目">'
+            + '<i class="fa-solid fa-chevron-right dna-send-group-arrow"></i>'
+            + '<span class="dna-send-group-name">' + esc(book) + '</span>'
+            + '<span class="dna-send-group-cnt">' + arr.length + ' 条'
+            + (onCnt ? (' · 已勾 ' + onCnt) : '') + '</span>'
+            + '</div>');
+        if (open) {
+            const list = onFirst(arr, (e) => picked.has(e.key));
+            parts.push('<div class="dna-send-group-bd">'
+                + list.map((e, ord) => sendEntryRowHtml(e, picked, q, ord)).join('')
+                + '</div>');
+        }
+        parts.push('</div>');
+    }
+    box.innerHTML = parts.join('');
     renderSendInfo();
 }
 
@@ -12994,7 +13117,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.7';
+const DNA_VERSION = '3.4.13';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13925,6 +14048,16 @@ function bindPanel() {
         row.classList.toggle('is-on', !!cb.checked);
         toggleSendEntry(row.dataset.sendentry, !!cb.checked);
         onTopRows(row.parentNode);
+    });
+    /* 组头：点一下展开/收起这本世界书的条目 */
+    tab.querySelector('[data-dna="sendEntryList"]').addEventListener('click', (e) => {
+        const hd = e.target && e.target.closest ? e.target.closest('[data-sendgrouptoggle]') : null;
+        if (!hd) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const book = hd.getAttribute('data-sendgrouptoggle') || '';
+        if (sendOpenBooks.has(book)) sendOpenBooks.delete(book); else sendOpenBooks.add(book);
+        renderSendEntries();
     });
     /* 模式胶囊：点「常驻」或「触发」切换，再点一次同一个就取消勾选 */
     tab.querySelector('[data-dna="sendEntryList"]').addEventListener('click', (e) => {
@@ -15468,7 +15601,15 @@ function onChatChanged() {
     WB_LIB_BOOK = '';
     /* 发送数据：勾选按角色卡 / 存档分开存，换库后缓存和列表都得跟着换 */
     sendEntriesCache = [];
+    sendOpenBooks = new Set();   /* 分组折叠状态也跟着换一本干净的书单 */
     try { renderSendInfo(); renderSendBookHint(); } catch (e) { /* 页签还没挂上就算了 */ }
+    /* 正停在「发送数据」页签时换卡，必须重读新卡的世界书并重绘条目列表。
+       以前只清了 cache 不重读，列表就停在上张卡上，看着像"勾选全没了"——
+       其实勾选是按卡存的，切回去还在。 */
+    try {
+        const sendPanel = document.querySelector('#dna-tab [data-dna-panel="send"]');
+        if (sendPanel && sendPanel.offsetParent !== null) loadSendSource();
+    } catch (e) { /* 页签没打开就不用管，切过去时会自己读 */ }
     (async () => {
         try {
             const cur = document.querySelector('#dna-tab');
@@ -15538,7 +15679,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.13 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15735,6 +15876,50 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.13',
+        date: '2026-12-08',
+        changes: [
+            '新增：「发送数据」条目区按世界书分组折叠，点组头才展开那本书的条目',
+            '选很多本书、几千条条目时不再一次性渲染，不会卡'
+        ]
+    },
+    {
+        version: '3.4.12',
+        date: '2026-12-08',
+        changes: [
+            '优化：「发送数据」世界书那行不再显示点了没反应的「常驻 / 触发」按钮（那是条目的模式，世界书只勾读哪几本）'
+        ]
+    },
+    {
+        version: '3.4.11',
+        date: '2026-12-08',
+        changes: [
+            '修复：「发送数据」点「全选」之后世界书列表不打勾（勾选状态只认条目的常驻/触发标记，漏了世界书的勾）'
+        ]
+    },
+    {
+        version: '3.4.10',
+        date: '2026-12-08',
+        changes: [
+            '优化：「发送数据」世界书那行的四个按钮改成等宽方格、并列一排，去掉图标只留文字（全选 / 取消全选 / 跟随 / 重新读取）'
+        ]
+    },
+    {
+        version: '3.4.9',
+        date: '2026-12-08',
+        changes: [
+            '优化：「发送数据」世界书那行的四个图标按钮挪到搜索框下面，改成带文字说明的按钮，不再和搜索框挤一行'
+        ]
+    },
+    {
+        version: '3.4.8',
+        date: '2026-12-08',
+        changes: [
+            '修复：「发送数据」的勾选本来就按角色卡分开存，但换角色卡时条目列表不重新读，看着像勾选全丢了',
+            '现在换卡会立刻重读并显示那张卡自己的勾选，切回去还在'
+        ]
+    },
     {
         version: '3.4.7',
         date: '2026-12-08',
@@ -16069,7 +16254,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.7';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.13';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

@@ -834,6 +834,28 @@
     opacity:.62;
     font-variant-numeric:tabular-nums
 }
+/* 组头右边的整本常驻/触发：比条目行里的胶囊再小一号，两个并着不挤 */
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode{
+    flex:0 0 auto;
+    padding:2px 6px;
+    font-size:.66rem;
+    gap:3px;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode i{font-size:.62rem;opacity:.85}
+/* 组头的「实时」开关：跟常驻/触发同一尺寸，打开时用强调色 */
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive{
+    flex:0 0 auto;
+    padding:2px 6px;
+    font-size:.66rem;
+    gap:3px;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive i{font-size:.6rem;opacity:.85}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive.is-on{
+    background:rgba(74,144,226,.22);
+    border-color:rgba(74,144,226,.55)
+}
 #st-chatu8-settings #dna-tab .dna-send-group-bd{
     padding:5px 7px 7px;
     border-top:1px solid var(--st-chatu8-border-color, rgba(128,128,128,.2))

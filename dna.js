@@ -354,7 +354,16 @@ function loadSettings() {
         /* 同一条不能既常驻又触发，常驻优先 */
         const aSet = new Set(always);
         filter = filter.filter((x) => !aSet.has(x));
-        out.sendSel[k] = { books, focus, always, filter };
+        /* 实时勾选：{ 书名: 'always'|'filter' }。开着这本书时，重读条目后
+           自动把新出现的条目补进勾选，插件往书里加条目也能跟上。 */
+        const live = {};
+        if (v.live && typeof v.live === 'object' && !Array.isArray(v.live)) {
+            for (const lb of Object.keys(v.live)) {
+                const m = v.live[lb];
+                if (m === 'always' || m === 'filter') live[lb] = m;
+            }
+        }
+        out.sendSel[k] = { books, focus, always, filter, live };
     }
     /* 同人资料库 / 按世界书生成：两套结构一样的用户层（内置本体是插件里的静态文件） */
     const normLib = (v, withVer) => {
@@ -4649,6 +4658,28 @@ const SEND_CROW_CSS = String.raw`
     font-size:.68rem;
     opacity:.62;
     font-variant-numeric:tabular-nums
+}
+/* 组头右边的整本常驻/触发：比条目行里的胶囊再小一号，两个并着不挤 */
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode{
+    flex:0 0 auto;
+    padding:2px 6px;
+    font-size:.66rem;
+    gap:3px;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode i{font-size:.62rem;opacity:.85}
+/* 组头的「实时」开关：跟常驻/触发同一尺寸，打开时用强调色 */
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive{
+    flex:0 0 auto;
+    padding:2px 6px;
+    font-size:.66rem;
+    gap:3px;
+    line-height:1.5
+}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive i{font-size:.6rem;opacity:.85}
+#st-chatu8-settings #dna-tab .dna-send-group-hd .dna-grouplive.is-on{
+    background:rgba(74,144,226,.22);
+    border-color:rgba(74,144,226,.55)
 }
 #st-chatu8-settings #dna-tab .dna-send-group-bd{
     padding:5px 7px 7px;
@@ -10995,7 +11026,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.13</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.16</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12004,7 +12035,8 @@ function migrateSendSelOnce() {
         books,
         focus: (typeof cur.focus === 'string' && books.indexOf(cur.focus) >= 0) ? cur.focus : '',
         always: oldAlways.length ? oldAlways : oldEntries.slice(),
-        filter: Array.isArray(cur.filter) ? cur.filter : []
+        filter: Array.isArray(cur.filter) ? cur.filter : [],
+        live: (cur.live && typeof cur.live === 'object') ? cur.live : {}
     };
     S.sendEntries = [];
     S.sendBook = '';
@@ -12031,9 +12063,16 @@ function sendSelOf(key) {
         if (!always.length && !filter.length && Array.isArray(cur.entries)) always = cur.entries.slice();
         const aSet = new Set(always);
         filter = filter.filter((x) => !aSet.has(x));
-        return { books, focus, always, filter };
+        const live = {};
+        if (cur.live && typeof cur.live === 'object' && !Array.isArray(cur.live)) {
+            for (const lb of Object.keys(cur.live)) {
+                const m = cur.live[lb];
+                if (m === 'always' || m === 'filter') live[lb] = m;
+            }
+        }
+        return { books, focus, always, filter, live };
     }
-    return { books: [], focus: '', always: [], filter: [] };
+    return { books: [], focus: '', always: [], filter: [], live: {} };
 }
 
 /* 常驻发送：每次请求都发 */
@@ -12081,7 +12120,15 @@ function saveSendSel(patch) {
     }
     const aSet = new Set(always);
     filter = filter.filter((x) => !aSet.has(x));
-    S.sendSel[k] = { books, focus, always, filter };
+    let live = (cur.live && typeof cur.live === 'object') ? Object.assign({}, cur.live) : {};
+    if (p.live && typeof p.live === 'object') {
+        live = {};
+        for (const lb of Object.keys(p.live)) {
+            const m = p.live[lb];
+            if (m === 'always' || m === 'filter') live[lb] = m;
+        }
+    }
+    S.sendSel[k] = { books, focus, always, filter, live };
     saveSettings(true);
 }
 
@@ -12490,11 +12537,11 @@ function sendBookOfKey(key) {
     return i > 0 ? k.slice(0, i) : k;
 }
 
-function sendEntryRowHtml(e, picked, q, ord) {
+function sendEntryRowHtml(e, picked, q, ord, mode) {
     const snip = bodyHitSnippet(e, q);
     return sendCrowHtml({
         on: picked.has(e.key),
-        mode: sendModeOf(e.key),
+        mode: (typeof mode === 'string') ? mode : sendModeOf(e.key),
         cbAttr: '',
         attr: 'data-sendentry="' + esc(e.key) + '" data-ord="' + ord + '"',
         title: (e.title || '') + (e.keywords ? (' · ' + e.keywords) : '') + (snip ? (' · 正文命中：' + snip) : ''),
@@ -12503,10 +12550,84 @@ function sendEntryRowHtml(e, picked, q, ord) {
     });
 }
 
+/* 整本世界书一键设成常驻 / 触发。source 用 sendEntriesCache 而不是
+   sendEntryPool()，这样即使正筛选着某一本，也不会只改到筛出来的那些。 */
+function setSendBookMode(book, mode) {
+    const arr = sendEntriesCache.filter((e) => sendBookOfKey(e.key) === book);
+    if (!arr.length) return;
+    const cur = sendSelOf();
+    const keys = arr.map((e) => e.key);
+    const has = (list, k) => list.indexOf(k) >= 0;
+    /* 整本已经全是这个模式了 → 再点一次就是取消，省得没路清掉一整本 */
+    const allSame = keys.every((k) => has(mode === 'filter' ? cur.filter : cur.always, k));
+    const want = allSame ? '' : (mode === 'filter' ? 'filter' : 'always');
+    const keySet = new Set(keys);
+    let always = cur.always.filter((k) => !keySet.has(k));
+    let filter = cur.filter.filter((k) => !keySet.has(k));
+    if (want === 'always') always = always.concat(keys);
+    else if (want === 'filter') filter = filter.concat(keys);
+    saveSendSel({ always, filter });
+    renderSendEntries();
+    dnaBanner('「' + book + '」' + arr.length + ' 条已' + (want === 'always' ? '设为常驻' : want === 'filter' ? '设为触发' : '取消勾选'), 'ok', 2200);
+}
+
+/* 实时勾选：把开着「实时」的那几本书里、还没勾的条目补进对应模式。
+   每次读完条目（打开页签、换卡、点重新读取）都会跑一遍，
+   所以外部插件往世界书里新增的条目会自动被勾上。返回是否有改动。 */
+function sendApplyLive() {
+    const st = sendSelOf();
+    const live = st.live || {};
+    const books = Object.keys(live);
+    if (!books.length) return false;
+    let always = st.always.slice();
+    let filter = st.filter.slice();
+    let changed = false;
+    for (const b of books) {
+        const mode = live[b] === 'filter' ? 'filter' : 'always';
+        const pre = b + '::';
+        for (const e of sendEntriesCache) {
+            if (String(e.key || '').indexOf(pre) !== 0) continue;
+            if (mode === 'always') {
+                if (always.indexOf(e.key) < 0) { always.push(e.key); changed = true; }
+                const i = filter.indexOf(e.key);
+                if (i >= 0) { filter.splice(i, 1); changed = true; }
+            } else {
+                if (filter.indexOf(e.key) < 0) { filter.push(e.key); changed = true; }
+                const i = always.indexOf(e.key);
+                if (i >= 0) { always.splice(i, 1); changed = true; }
+            }
+        }
+    }
+    if (changed) saveSendSel({ always, filter });
+    return changed;
+}
+
+/* 开 / 关某本书的实时勾选。开启时立刻把现有条目补一遍。 */
+function setSendBookLive(book, mode) {
+    if (!book) return;
+    const cur = sendSelOf();
+    const live = Object.assign({}, cur.live || {});
+    if (!mode) delete live[book];
+    else live[book] = (mode === 'filter') ? 'filter' : 'always';
+    saveSendSel({ live });
+    if (mode) {
+        sendApplyLive();
+        dnaBanner('「' + book + '」已开启实时勾选：以后新增的条目会自动' + (live[book] === 'filter' ? '设为触发' : '设为常驻'), 'ok', 2600);
+    } else {
+        renderSendEntries();
+        dnaBanner('「' + book + '」已关闭实时勾选，已有勾选保留', 'ok', 2200);
+    }
+    renderSendEntries();
+}
+
 function renderSendEntries() {
     const box = document.querySelector('#dna-tab [data-dna="sendEntryList"]');
     if (!box) return;
     const picked = new Set(sendEntriesNow());
+    /* 一次性拿出勾选表：几千条时逐行调 sendModeOf() 每次都重算一遍库，很慢 */
+    const selNow = sendSelOf();
+    const aSet = new Set(selNow.always);
+    const fSet = new Set(selNow.filter);
     const sEl = document.querySelector('#dna-tab [data-dna="sendEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
     const pool = sendEntryPool();
@@ -12530,19 +12651,38 @@ function renderSendEntries() {
     const parts = [];
     for (const [book, arr] of groups) {
         const open = forceOpen || sendOpenBooks.has(book);
-        const onCnt = arr.filter((e) => picked.has(e.key)).length;
+        const onCnt = arr.filter((e) => aSet.has(e.key) || fSet.has(e.key)).length;
+        const allAlways = arr.length > 0 && arr.every((e) => aSet.has(e.key));
+        const allFilter = arr.length > 0 && arr.every((e) => fSet.has(e.key));
+        const liveMode = (selNow.live && selNow.live[book]) || '';
+        const bk = esc(book);
         parts.push('<div class="dna-send-group' + (open ? ' is-open' : '') + '">');
-        parts.push('<div class="dna-send-group-hd" data-sendgrouptoggle="' + esc(book) + '"'
+        parts.push('<div class="dna-send-group-hd" data-sendgrouptoggle="' + bk + '"'
             + ' title="' + (open ? '收起' : '展开') + '这本世界书的 ' + arr.length + ' 条条目">'
             + '<i class="fa-solid fa-chevron-right dna-send-group-arrow"></i>'
-            + '<span class="dna-send-group-name">' + esc(book) + '</span>'
+            + '<span class="dna-send-group-name">' + bk + '</span>'
             + '<span class="dna-send-group-cnt">' + arr.length + ' 条'
             + (onCnt ? (' · 已勾 ' + onCnt) : '') + '</span>'
+            /* 整本一键：点一下就全是常驻 / 全是触发；已经全是了再点一次就取消 */
+            + '<button type="button" class="dna-grp-chip dna-groupmode' + (allAlways ? ' is-on' : '') + '"'
+            + ' data-sendgroupmode="always" data-sendgroupbook="' + bk + '"'
+            + ' title="把「' + bk + '」的 ' + arr.length + ' 条全部设为常驻（每次请求都发）；已经全是常驻时再点一次取消">'
+            + '<i class="fa-solid fa-thumbtack"></i>常驻</button>'
+            + '<button type="button" class="dna-grp-chip dna-groupmode' + (allFilter ? ' is-on' : '') + '"'
+            + ' data-sendgroupmode="filter" data-sendgroupbook="' + bk + '"'
+            + ' title="把「' + bk + '」的 ' + arr.length + ' 条全部设为触发（正文命中才发）；已经全是触发时再点一次取消">'
+            + '<i class="fa-solid fa-bolt"></i>触发</button>'
+            /* 实时勾选：开着之后这本书里新增的条目会自动补进勾选 */
+            + '<button type="button" class="dna-grp-chip dna-grouplive' + (liveMode ? ' is-on' : '') + '"'
+            + ' data-sendgrouplive="' + bk + '"'
+            + ' title="实时勾选：开着之后，外部插件往「' + bk + '」里新加的条目会自动跟着' + (liveMode === 'filter' ? '设为触发' : '设为常驻') + '。点一下切换开关">'
+            + '<i class="fa-solid fa-arrows-rotate"></i>实时</button>'
             + '</div>');
         if (open) {
             const list = onFirst(arr, (e) => picked.has(e.key));
             parts.push('<div class="dna-send-group-bd">'
-                + list.map((e, ord) => sendEntryRowHtml(e, picked, q, ord)).join('')
+                + list.map((e, ord) => sendEntryRowHtml(e, picked, q, ord,
+                    aSet.has(e.key) ? 'always' : (fSet.has(e.key) ? 'filter' : ''))).join('')
                 + '</div>');
         }
         parts.push('</div>');
@@ -12579,6 +12719,8 @@ async function loadSendSource() {
         renderSendInfo();
         return;
     }
+    /* 实时勾选：条目刚读完，把开着实时的书里新出现的条目补进去 */
+    try { if (sendApplyLive()) { log('发送数据：实时勾选已补上新条目'); } } catch (e) { /* 补失败不影响正常使用 */ }
     renderSendEntries();
 }
 
@@ -13117,7 +13259,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.13';
+const DNA_VERSION = '3.4.16';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13960,8 +14102,13 @@ function bindPanel() {
         const set = new Set(st.books);
         if (cb.checked) set.add(book); else set.delete(book);
         const books = [...set];
-        const entries = st.entries.filter((k) => books.some((b) => String(k).indexOf(b + '::') === 0));
-        saveSendSel({ books, entries, focus: st.focus });
+        /* 取消勾一本书时，把它名下的条目勾选一起丢掉，别的书原样留着。
+           以前这里读的是 st.entries——sendSelOf() 根本没这个字段，
+           一勾就抛 TypeError，后面的保存和刷新全没跑，所以只有「全选」看着有效。 */
+        const keep = (k) => books.some((b) => String(k).indexOf(b + '::') === 0);
+        const always = st.always.filter(keep);
+        const filter = st.filter.filter(keep);
+        saveSendSel({ books, always, filter, focus: st.focus });
         renderSendBookList(null, { books, follow: false });
         loadSendSource();
     });
@@ -14051,6 +14198,30 @@ function bindPanel() {
     });
     /* 组头：点一下展开/收起这本世界书的条目 */
     tab.querySelector('[data-dna="sendEntryList"]').addEventListener('click', (e) => {
+        /* 组头的「实时」：开 / 关这本书的自动跟随 */
+        const lb = e.target && e.target.closest ? e.target.closest('[data-sendgrouplive]') : null;
+        if (lb) {
+            e.preventDefault();
+            e.stopPropagation();
+            const bkName = lb.getAttribute('data-sendgrouplive') || '';
+            const stNow = sendSelOf();
+            const curLive = (stNow.live || {})[bkName] || '';
+            const bArr = sendEntriesCache.filter((x) => sendBookOfKey(x.key) === bkName);
+            const bA = new Set(stNow.always);
+            const bF = new Set(stNow.filter);
+            /* 关着的时候：整本已经全是触发就按触发开，否则按常驻开；开着就直接关掉 */
+            const allTrigger = bArr.length > 0 && bArr.every((x) => bF.has(x.key) && !bA.has(x.key));
+            setSendBookLive(bkName, curLive ? '' : (allTrigger ? 'filter' : 'always'));
+            return;
+        }
+        /* 组头的「常驻 / 触发」：整本书一键设置，别冒泡去触发展开收起 */
+        const mb = e.target && e.target.closest ? e.target.closest('[data-sendgroupmode]') : null;
+        if (mb) {
+            e.preventDefault();
+            e.stopPropagation();
+            setSendBookMode(mb.getAttribute('data-sendgroupbook') || '', mb.getAttribute('data-sendgroupmode') || '');
+            return;
+        }
         const hd = e.target && e.target.closest ? e.target.closest('[data-sendgrouptoggle]') : null;
         if (!hd) return;
         e.preventDefault();
@@ -15679,7 +15850,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.13 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.16 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15876,6 +16047,28 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.16',
+        date: '2026-12-08',
+        changes: [
+            '新增：世界书组头加「实时」开关，开着之后这本书里新增的条目会自动跟着勾上（按当前是常驻还是触发）'
+        ]
+    },
+    {
+        version: '3.4.15',
+        date: '2026-12-08',
+        changes: [
+            '新增：条目区的世界书组头上加了「常驻 / 触发」按钮，点一下整本书的条目全设成该模式，再点一次取消',
+            '优化：条目行不再逐行重算勾选表，展开大世界书快不少'
+        ]
+    },
+    {
+        version: '3.4.14',
+        date: '2026-12-08',
+        changes: [
+            '修复：单独勾选世界书时不生效，下面条目区不出现那本书的条目（只有「全选」看着有效）'
+        ]
+    },
     {
         version: '3.4.13',
         date: '2026-12-08',
@@ -16254,7 +16447,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.13';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.16';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

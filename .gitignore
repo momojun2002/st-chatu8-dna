@@ -2,3 +2,7 @@
 st-chatu8-dna-v*.zip
 .DS_Store
 Thumbs.db
+
+# 临时脚本 / 探针 / 语法检查产物，一律不入库
+.*
+!.gitignore

@@ -443,10 +443,30 @@ function esc(s) {
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+/* 上一条自己弹的提示：连续操作时先把它撤掉，免得叠成一摞 */
+let dnaToastLast = null;
+let dnaToastMsg = '';
+let dnaToastAt = 0;
+
 function toast(msg, type) {
     try {
         const t = globalThis.toastr;
-        if (t) { (type === 'error' ? t.error : t.success)(msg, '档案库', { timeOut: 3200 }); return; }
+        if (t) {
+            /* 报错单独走：错误提示宁可多留一会儿，不参与下面那套替换 */
+            if (type === 'error') { t.error(msg, '档案库', { timeOut: 3200 }); return; }
+            const now = Date.now();
+            /* 有些控件 change 和 input 会一起触发（同人库的分类下拉就是），
+               同一条文案 500ms 内只弹一次，不然一次选择弹两个 */
+            if (msg === dnaToastMsg && now - dnaToastAt < 500) return;
+            dnaToastMsg = msg;
+            dnaToastAt = now;
+            /* 换了一条新内容：把上一条撤掉，只留最新的那一个 */
+            try {
+                if (dnaToastLast && typeof dnaToastLast.remove === 'function') dnaToastLast.remove();
+            } catch (e) { /* 已经自己超时消失了 */ }
+            dnaToastLast = t.success(msg, '档案库', { timeOut: 3200, preventDuplicates: true });
+            return;
+        }
     } catch (e) { /* ignore */ }
     console.log('[DNA]', msg);
 }
@@ -11026,7 +11046,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.16</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.17</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13259,7 +13279,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.16';
+const DNA_VERSION = '3.4.17';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15850,7 +15870,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.16 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.17 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16047,6 +16067,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.17',
+        date: '2026-12-11',
+        changes: [
+            '修复：连续切换同人资料库的分类时，「作品：xxx」提示会叠成一摞，现在只留最新一条'
+        ]
+    },
     {
         version: '3.4.16',
         date: '2026-12-08',
@@ -16447,7 +16474,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.16';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.17';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

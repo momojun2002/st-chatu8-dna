@@ -3062,8 +3062,12 @@ function fillIpSelect(sel, all, curIp, q, hitW, scope, tag) {
     const shown = (qq && !nameHit.length && hitW && hitW.size)
         ? list.filter((x) => hitW.has(x[0]))
         : nameHit;
-    /* 选中的那个还在就保持；不在就落在第一个上（搜索时就是第一个对得上的分类） */
-    const eff = shown.some((x) => x[0] === want) ? want : (shown.length ? shown[0][0] : '');
+    /* 选中的那个还在就保持。
+       没搜索、也没选过分类时保持「全部」，别自动落到第一个分类上；
+       只有搜索命中分类时才自动切到第一个对得上的。 */
+    const eff = shown.some((x) => x[0] === want)
+        ? want
+        : ((qq && shown.length) ? shown[0][0] : '');
     /* 分类快一万个，一次全铺进 select，手机上光解析就要好几秒。
        改成每页 IP_PAGE_SIZE 个 + 下拉下面的翻页条；搜索时命中数少，不分页直接全给。 */
     const IP_PAGE_SIZE = 1000;
@@ -3085,7 +3089,8 @@ function fillIpSelect(sel, all, curIp, q, hitW, scope, tag) {
     if (sel.getAttribute('data-sig') !== sig) {
         sel.setAttribute('data-sig', sig);
         sel.innerHTML = opts.length
-            ? opts.map((item) => '<option value="' + esc(item[0]) + '">' + esc(ipLabel(item[0], scope)) + '</option>').join('')
+            ? ('<option value="">全部作品</option>'
+                + opts.map((item) => '<option value="' + esc(item[0]) + '">' + esc(ipLabel(item[0], scope)) + '</option>').join(''))
             : '<option value="">（没有对得上的分类）</option>';
     }
     /* 下拉下面的分类翻页条 */
@@ -8541,7 +8546,8 @@ function renderLibCrumb(tag) {
             parts.push(sep);
         }
         if (st.cat) {
-            const catObj = ranobeAltCats(view).find((c) => c.name === st.cat) || {};
+            const scoped = libAltScope((isWork ? RANOBE_WORK_LIST : RANOBE_OUTFITS), view, st);
+            const catObj = ranobeAltCats(view, scoped).find((c) => c.name === st.cat) || {};
             const catN = catObj.n || 0;
             const catLabel = catObj.label || st.cat;
             parts.push('<button type="button" class="dna-crumb-back" data-crumb="cats">'
@@ -8634,12 +8640,15 @@ let RANOBE_ALT_CAT_CACHE = { sig: '', work: [], outfit: [] };
    服装没有 kind，大类直接用 taxonomy 的 8 个分组。 */
 const RANOBE_WORK_KIND_LABEL = { game: '游戏', acg: '动漫', other: '其他' };
 
-function ranobeAltCats(view) {
+function ranobeAltCats(view, srcIn) {
     const kind = (view === 'outfit') ? 'outfit' : 'work';
-    const sig = RANOBE_META_VER + '|' + RANOBE_WORK_LIST.length + '|' + RANOBE_OUTFITS.length;
+    const src = Array.isArray(srcIn) ? srcIn : ((kind === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS);
+    /* 计数跟着当前列表范围走（独立作品 / 系列 / 某个系列 / 服装来源），
+       缓存 key 里带上长度和首项，换了范围就重算 */
+    const sig = RANOBE_META_VER + '|' + kind + '|' + src.length + '|'
+        + (src.length ? String((src[0] && (src[0].tag || src[0].n)) || '') : '');
     if (RANOBE_ALT_CAT_CACHE.sig !== sig) RANOBE_ALT_CAT_CACHE = { sig, work: [], outfit: [] };
     if (RANOBE_ALT_CAT_CACHE[kind].length) return RANOBE_ALT_CAT_CACHE[kind];
-    const src = (kind === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
     const m = new Map();
     for (const x of src) {
         /* 作品按 kind 分（game / acg / other），服装按 taxonomy 的大类名分 */
@@ -8669,9 +8678,10 @@ function ranobeAltCats(view) {
 }
 
 /* 作品的细分风格（子类）：只统计当前大类（kind）下的 */
-function ranobeWorkSubList(kindName) {
+function ranobeWorkSubList(kindName, srcIn) {
+    const src = Array.isArray(srcIn) ? srcIn : RANOBE_WORK_LIST;
     const m = new Map();
-    for (const x of RANOBE_WORK_LIST) {
+    for (const x of src) {
         if (kindName && String((x && x.kind) || '').trim() !== kindName) continue;
         const c = String((x && x.cat) || '').trim();
         if (!c) continue;
@@ -8865,6 +8875,24 @@ function ranobeIsGenericOutfit(x) {
     return w.indexOf('通用') === 0;
 }
 
+/* 当前列表范围：先按子视图（独立作品 / 系列合集 / 某个系列、服装来源）收窄。
+   大类和小类的计数都必须基于它，否则按钮写着全库数字、点进去是空的。 */
+function libAltScope(srcAll, view, st) {
+    let src = srcAll;
+    if (view === 'work') {
+        if (st.wsView === 'series') {
+            src = src.filter((x) => String((x && x.parent) || '').trim());
+            if (st.series) src = src.filter((x) => String((x && x.parent) || '').trim() === st.series);
+        } else {
+            src = src.filter((x) => !String((x && x.parent) || '').trim());
+        }
+    } else if (view === 'outfit') {
+        if (st.oOrigin === 'generic') src = src.filter(ranobeIsGenericOutfit);
+        else if (st.oOrigin === 'work') src = src.filter((x) => !ranobeIsGenericOutfit(x));
+    }
+    return src;
+}
+
 /* 二级视图段切换：
    作品 —— 独立作品 / 系列合集（看 workMeta 的 parent 有没有值）；
    服装 —— 全部 / 通用穿搭 / 作品专属。
@@ -8923,7 +8951,7 @@ function renderLibCatBar(tag, view, src, st) {
         st.sub = '';
         return;
     }
-    const cats = ranobeAltCats(view);
+    const cats = ranobeAltCats(view, src);
     /* 目录重新载入后旧的分类可能没了 */
     if (st.cat && !cats.some((c) => c.name === st.cat)) { st.cat = ''; st.sub = ''; }
     const items = [['', '全部', src.length]].concat(cats.map((c) => [c.name, c.label || c.name, c.n]));
@@ -8950,7 +8978,7 @@ function renderLibSubBar(tag, view, src, st) {
     let total = 0;
     if (view === 'work' && st.cat) {
         /* 作品：大类是游戏 / 动漫 / 其他，子类是细分风格（二游、视觉小说、漫改 …） */
-        items = ranobeWorkSubList(st.cat);
+        items = ranobeWorkSubList(st.cat, src);
         total = items.reduce((a, x) => a + x[2], 0);
     } else if (view === 'outfit' && st.cat) {
         /* 子类计数要按「当前大类内」算：一件服装可以同时挂几个子类标签，
@@ -9011,11 +9039,15 @@ async function renderLibAlt(tag, view) {
     const pagerBox = libEl(tag, 'Pager');
     const ipSel = libEl(tag, 'Ip');
     const q = String(st.q || '').trim().toLowerCase();
-    const src = (view === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
+    const srcAll = (view === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
+    /* 子视图先收窄范围：独立作品 / 系列合集 / 某个系列，或服装的来源筛选。
+       大类和小类的数字都基于这个范围算，不然按钮写着 204、点进去是空的
+       （全库计数 204，某个系列里可能一个都没有）。 */
+    const src = libAltScope(srcAll, view, st);
     /* 分类栏用按钮，不再用下拉：作品 / 服装视图把「分类」那个 select 收起来，
        改用下面的 4 列大类网格 + 子类胶囊（下拉在这里只会被重绘顶掉选中状态）。 */
     if (ipSel) ipSel.style.display = 'none';
-    renderLibSubView(tag, view, src, st);
+    renderLibSubView(tag, view, srcAll, st);
     renderLibCatBar(tag, view, src, st);
     renderLibSubBar(tag, view, src, st);
     let hit = !q ? src : src.filter((x) => {
@@ -9024,20 +9056,6 @@ async function renderLibAlt(tag, view) {
             : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
         return hay.toLowerCase().indexOf(q) >= 0;
     });
-    /* 子视图筛选：
-       作品 —— 独立作品（没有 parent）/ 系列合集（有 parent，且可再点进某个系列）；
-       服装 —— 全部 / 通用穿搭 / 作品专属 */
-    if (view === 'work') {
-        if (st.wsView === 'series') {
-            hit = hit.filter((x) => String((x && x.parent) || '').trim());
-            if (st.series) hit = hit.filter((x) => String((x && x.parent) || '').trim() === st.series);
-        } else {
-            hit = hit.filter((x) => !String((x && x.parent) || '').trim());
-        }
-    } else if (view === 'outfit') {
-        if (st.oOrigin === 'generic') hit = hit.filter(ranobeIsGenericOutfit);
-        else if (st.oOrigin === 'work') hit = hit.filter((x) => !ranobeIsGenericOutfit(x));
-    }
     /* 分类筛选：
        作品 —— 大类比 kind（game / acg / other），子类比细分风格名（x.cat）；
        服装 —— 大类比 x.cat，子类比条目 ids 里的「大类id:子类id」 */
@@ -9063,11 +9081,11 @@ async function renderLibAlt(tag, view) {
     const qEl = libEl(tag, 'Search');
     if (qEl && document.activeElement !== qEl) qEl.value = String(st.q || '');
     if (!listBox) return;
-    if (!src.length) {
+    if (!srcAll.length) {
         listBox.innerHTML = '<div class="dna-empty">还没下载资料库目录：点「分类操作 → 重载内置库」，'
             + '会从远程资料库按清单下载（带进度条）。</div>';
         /* 目录空的时候分类栏也收起来，别留一排 0 在那儿 */
-        try { renderLibCatBar(tag, view, src, st); renderLibSubBar(tag, view, src, st); } catch (e) { /* 忽略 */ }
+        try { renderLibCatBar(tag, view, srcAll, st); renderLibSubBar(tag, view, srcAll, st); } catch (e) { /* 忽略 */ }
         if (pagerBox) pagerBox.innerHTML = '';
         renderLibCrumb(tag);
         return;
@@ -11353,7 +11371,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.6.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.6.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13586,7 +13604,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.6.0';
+const DNA_VERSION = '3.6.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16275,7 +16293,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.6.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.6.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16472,6 +16490,22 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.6.2',
+        date: '2026-12-11',
+        changes: [
+            '修复：小分类写着有数字、点进去却是空的 —— 大类和小类的计数以前数的是全库，现在跟着「独立作品 / 系列合集 / 某个系列」的范围走',
+            '修复：面包屑上的数量也跟着当前范围算'
+        ]
+    },
+    {
+        version: '3.6.1',
+        date: '2026-12-11',
+        changes: [
+            '修复：一进同人库就被自动筛到第一个分类（原创角色），列表只剩二十来条 —— 现在默认是全部作品',
+            '修复：分类下拉里加「全部作品」，从某个分类能直接退回来'
+        ]
+    },
     {
         version: '3.6.0',
         date: '2026-12-11',
@@ -16899,7 +16933,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.6.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.6.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

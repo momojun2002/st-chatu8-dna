@@ -383,6 +383,8 @@ function loadSettings() {
             page: (parseInt(o.page, 10) >= 1) ? parseInt(o.page, 10) : 1,
             view: (o.view === 'work' || o.view === 'outfit') ? o.view : 'cat',
             ipAlt: typeof o.ipAlt === 'string' ? o.ipAlt : '',
+            /* 第二级：服装视图存子类 id（school:sailor），作品视图存作品 tag */
+            ipSub: typeof o.ipSub === 'string' ? o.ipSub : '',
             /* 作品内分组（v4.6.0 workTaxonomy）："facetId::组名"，空 = 看这个作品的全部角色 */
             ipGroup: typeof o.ipGroup === 'string' ? o.ipGroup : '',
             cameFrom: (o.cameFrom === 'work' || o.cameFrom === 'outfit') ? o.cameFrom : '',
@@ -3113,8 +3115,10 @@ function libState(scope) {
     if (typeof bag.wiped !== 'boolean') bag.wiped = false;
     /* view：同人库的栏位 —— cat 分类（角色，默认）/ work 作品 / outfit 服装 */
     if (bag.view !== 'work' && bag.view !== 'outfit') bag.view = 'cat';
-    /* ipAlt：作品 / 服装视图里的分类筛选（存分类名），跟分类视图的 ip（作品 tag）互不干扰 */
+    /* ipAlt：作品 / 服装视图里的一级分类（大类名），跟分类视图的 ip（作品 tag）互不干扰 */
     if (typeof bag.ipAlt !== 'string') bag.ipAlt = '';
+    /* ipSub：二级 —— 服装存子类 id（如 school:sailor），作品存作品 tag；空 = 这一大类全部 */
+    if (typeof bag.ipSub !== 'string') bag.ipSub = '';
     return bag;
 }
 
@@ -8489,6 +8493,19 @@ function renderLibCrumb(tag) {
                 + '<i class="fa-solid fa-chevron-left"></i>全部分类</button>');
             parts.push('<span class="dna-crumb-cur">' + esc(st.ipAlt)
                 + '<span class="dna-crumb-n">' + (catN ? (catN + ' ' + unit) : unit) + '</span></span>');
+            /* 二级选了什么也写出来，不然看不出是被哪一层收窄的 */
+            if (st.ipSub) {
+                let subName = String(st.ipSub);
+                if (view === 'outfit') {
+                    const f = ranobeOutfitSubList().find((x) => x.id === st.ipSub);
+                    if (f) subName = f.name;
+                } else {
+                    const f = RANOBE_WORK_LIST.find((x) => String(x.tag || '') === st.ipSub);
+                    if (f) subName = String(f.name || f.tag);
+                }
+                parts.push(sep);
+                parts.push('<span class="dna-crumb-cur">' + esc(subName) + '</span>');
+            }
         } else {
             parts.push('<span class="dna-crumb-cur">全部分类'
                 + '<span class="dna-crumb-n">共 ' + (isWork ? RANOBE_WORK_LIST.length : RANOBE_OUTFITS.length) + ' ' + unit + '</span></span>');
@@ -8620,35 +8637,9 @@ function renderRanobeVerTip() {
    子类 id 形如 school:sailor，服装记录的 ids 数组里存的就是它。
    这里一次性把「每个子类有几套」算好，别在渲染里反复扫 5 万条。 */
 let RANOBE_OUTFIT_SUB_CACHE = { sig: '', list: [] };
-function ranobeOutfitSubCats() {
-    const sig = RANOBE_META_VER + '|' + RANOBE_OUTFITS.length + '|' + RANOBE_OUTFIT_TAXONOMY.length;
-    if (RANOBE_OUTFIT_SUB_CACHE.sig === sig) return RANOBE_OUTFIT_SUB_CACHE.list;
-    if (!RANOBE_OUTFIT_TAXONOMY.length || !RANOBE_OUTFITS.length) {
-        RANOBE_OUTFIT_SUB_CACHE = { sig, list: [] };
-        return RANOBE_OUTFIT_SUB_CACHE.list;
-    }
-    const cnt = new Map();
-    for (const o of RANOBE_OUTFITS) {
-        const ids = Array.isArray(o.ids) ? o.ids : [];
-        for (const id of ids) {
-            const k = String(id || '').trim();
-            if (k) cnt.set(k, (cnt.get(k) || 0) + 1);
-        }
-    }
-    const list = [];
-    for (const c of RANOBE_OUTFIT_TAXONOMY) {
-        if (!c || !Array.isArray(c.subs)) continue;
-        for (const sub of c.subs) {
-            if (!Array.isArray(sub) || !sub[0]) continue;
-            const id = String(sub[0]);
-            const n = cnt.get(id) || 0;
-            if (!n) continue;
-            list.push({ parent: String(c.name || ''), id, name: String(sub[1] || id), n });
-        }
-    }
-    RANOBE_OUTFIT_SUB_CACHE = { sig, list };
-    return list;
-}
+/* 旧的 ranobeOutfitSubCats 已删：它拿子类 id（sailor）去比条目上的
+   「大类id:子类id」（school:sailor），永远对不上，返回的列表一直是空的 ——
+   这就是以前服装子类筛选完全没反应的原因。现在统一用 ranobeOutfitSubList()。 */
 
 /* 某个作品内部的「分面组」→ 角色 tag 集合（v4.6.0 workTaxonomy）。
    组里的 tag 和条目里的 x.t 未必逐字相同（形态后缀），所以两边各存一份基名。 */
@@ -8717,6 +8708,80 @@ function libRepaint(tag) {
     return renderLib(tag);
 }
 
+/* 服装的子类：taxonomy 里的大类 → subs，子类 id 在条目上是「大类id:子类id」
+   （形如 school:sailor），所以匹配时要把两截拼起来，别只拿子类 id 去比 */
+function ranobeOutfitSubList() {
+    const sig = RANOBE_META_VER + '|' + RANOBE_OUTFITS.length + '|' + RANOBE_OUTFIT_TAXONOMY.length;
+    if (RANOBE_OUTFIT_SUB_CACHE.sig === sig) return RANOBE_OUTFIT_SUB_CACHE.list;
+    if (!RANOBE_OUTFIT_TAXONOMY.length || !RANOBE_OUTFITS.length) {
+        RANOBE_OUTFIT_SUB_CACHE = { sig, list: [] };
+        return RANOBE_OUTFIT_SUB_CACHE.list;
+    }
+    const cnt = new Map();
+    for (const o of RANOBE_OUTFITS) {
+        for (const id of (Array.isArray(o.ids) ? o.ids : [])) {
+            const k = String(id || '').trim();
+            if (k) cnt.set(k, (cnt.get(k) || 0) + 1);
+        }
+    }
+    const list = [];
+    for (const c of RANOBE_OUTFIT_TAXONOMY) {
+        const parentId = String(c.id || '');
+        const parentName = String(c.name || '');
+        for (const sub of (c.subs || [])) {
+            if (!Array.isArray(sub) || !sub[0]) continue;
+            const key = parentId + ':' + String(sub[0]);
+            list.push({
+                parent: parentName,
+                id: key,                       /* 存成 school:sailor，跟条目 ids 一致 */
+                name: String(sub[1] || sub[0]),
+                n: cnt.get(key) || 0
+            });
+        }
+    }
+    RANOBE_OUTFIT_SUB_CACHE = { sig, list };
+    return list;
+}
+
+/* 二级下拉：服装 = 这一大类下的子类；作品 = 这一大类下的具体作品 */
+function renderLibSubSelect(tag, view, src, st) {
+    const wrap = libEl(tag, 'IpSubWrap');
+    const sel = libEl(tag, 'IpSub');
+    const label = libEl(tag, 'IpSubLabel');
+    if (!wrap || !sel) return;
+    if (!st.ipAlt) { wrap.style.display = 'none'; sel.innerHTML = ''; st.ipSub = ''; return; }
+    let items;
+    if (view === 'outfit') {
+        items = ranobeOutfitSubList()
+            .filter((x) => x.parent === st.ipAlt)
+            .map((x) => ({ v: x.id, t: x.name + '（' + x.n + '）' }));
+        if (label) label.textContent = '子类';
+    } else {
+        items = src
+            .filter((x) => String(x.cat || '').trim() === st.ipAlt)
+            .map((x) => ({ v: String(x.tag || x.name || ''), t: String(x.name || x.tag || '') }))
+            .sort((a, b) => a.t.localeCompare(b.t, 'zh'));
+        if (label) label.textContent = '作品';
+    }
+    if (!items.length) { wrap.style.display = 'none'; sel.innerHTML = ''; st.ipSub = ''; return; }
+    wrap.style.display = '';
+    const all = view === 'outfit' ? ('全部子类 · ' + st.ipAlt) : ('全部 ' + items.length + ' 个作品');
+    sel.innerHTML = '<option value="">' + esc(all) + '</option>'
+        + items.map((x) => '<option value="' + esc(x.v) + '">' + esc(x.t) + '</option>').join('');
+    let at = 0;
+    if (st.ipSub) {
+        for (let i = 0; i < sel.options.length; i++) {
+            if (String(sel.options[i].value) === st.ipSub) { at = i; break; }
+        }
+        if (!at) st.ipSub = '';   /* 换了大类后旧的子类不在了 */
+    }
+    sel.selectedIndex = at;
+    try {
+        const o = sel.options && sel.options[at];
+        if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
+    } catch (e) { /* 忽略 */ }
+}
+
 /* 作品 / 服装这两个视图的渲染：按搜索词 + 分类过滤 + 分页 */
 async function renderLibAlt(tag, view) {
     const st = libState(libScopeOf(tag));
@@ -8731,111 +8796,52 @@ async function renderLibAlt(tag, view) {
         ipSel.disabled = false;
         /* 这个下拉代表「作品 / 服装区里的分类筛选」 */
         try { ipSel.setAttribute('data-pick', view); } catch (e) { /* 忽略 */ }
-        /* 服装视图额外挂一层子类（校服与学园制服 → 水手服 …），值用 @ 前缀区分；
-           大类用 # 前缀。三种值各校验各的，别拿细分类表去验大类 —— 那样一选大类就被清空，
-           表现就是「选了什么分类都切不过去」 */
-        const subs = (view === 'outfit') ? ranobeOutfitSubCats() : [];
-        if (st.ipAlt) {
-            const curKey = String(st.ipAlt);
-            if (curKey.charAt(0) === '#') {
-                if (!RANOBE_OUTFIT_TAXONOMY.some((c) => String(c.name || '') === curKey.slice(1))) st.ipAlt = '';
-            } else if (curKey.charAt(0) === '@') {
-                if (!subs.some((x) => ('@' + x.id) === curKey)) st.ipAlt = '';
-            } else if (!cats.some((c) => c.name === curKey)) {
-                st.ipAlt = '';
-            }
-        }
-        /* 服装库的 taxonomy 给了「大类 → 小类」的从属关系：细分类名能对上就挂到它的大类下，
-           大类本身也能选（value 用 # 前缀），选了大类就是「这一大类下所有小类的条目」 */
-        const catParent = new Map();
-        if (view === 'outfit') {
-            for (const c of RANOBE_OUTFIT_TAXONOMY) {
-                for (const sub of (c.subs || [])) {
-                    const nm = String(sub[1] || '').trim();
-                    if (nm && !catParent.has(nm)) catParent.set(nm, String(c.name || ''));
-                }
-            }
-        }
+        /* 一级下拉只放「大类」：服装 8 个、作品 23 个，名字就是数据里的 x.cat。
+           子类 / 具体作品放在二级下拉，见下面的 renderLibSubSelect。 */
+        if (st.ipAlt && !cats.some((c) => c.name === st.ipAlt)) { st.ipAlt = ''; st.ipSub = ''; }
         if (cats.length) {
             ipSel.disabled = false;
-            let html = '<option value="">全部分类 · 共 ' + src.length + ' 个'
-                + (view === 'outfit' ? '套服装' : '个作品') + '</option>';
-            const placed = new Set();
-            /* 先按 taxonomy 里大类的顺序摆，读起来跟资料库本身一致 */
-            for (const c of (view === 'outfit' ? RANOBE_OUTFIT_TAXONOMY : [])) {
-                const bigName = String(c.name || '');
-                const mine = cats.filter((x) => catParent.get(x.name) === bigName);
-                if (!mine.length) continue;
-                const total = mine.reduce((a, x) => a + x.n, 0);
-                html += '<optgroup label="' + esc(bigName) + '">'
-                    + '<option value="#' + esc(bigName) + '">全部 ' + esc(bigName) + '（' + total + '）</option>'
-                    + mine.map((x) => '<option value="' + esc(x.name) + '">　└ ' + esc(x.name)
-                        + '（' + x.n + '）</option>').join('')
-                    + '</optgroup>';
-                mine.forEach((x) => placed.add(x.name));
-            }
-            /* 归不到任何大类的，平铺在最后，别把分类藏没了 */
-            const rest = cats.filter((x) => !placed.has(x.name));
-            if (rest.length) {
-                html += (view === 'outfit' && placed.size)
-                    ? ('<optgroup label="其他分类">'
-                        + rest.map((x) => '<option value="' + esc(x.name) + '">' + esc(x.name)
-                            + '（' + x.n + '）</option>').join('') + '</optgroup>')
-                    : rest.map((x) => '<option value="' + esc(x.name) + '">' + esc(x.name)
-                        + '（' + x.n + '）</option>').join('');
-            }
-            ipSel.innerHTML = html;
+            ipSel.innerHTML = '<option value="">全部分类 · 共 ' + src.length + ' 个'
+                + (view === 'outfit' ? '套服装' : '个作品') + '</option>'
+                + cats.map((c) => '<option value="' + esc(c.name) + '">'
+                    + esc(c.name) + '（' + c.n + '）</option>').join('');
         } else {
-            /* 目录还没下载 / 正在载入：禁用下拉，别给一个空值选项让用户「选了等于没选」 */
             ipSel.disabled = true;
             ipSel.innerHTML = '<option value="">（资料库还没载入）</option>';
         }
-        /* 用 selectedIndex 定位，不用字符串匹配：赋一个不存在的 value 会把
-           selectedIndex 打成 -1，格子里就一片空白（而且会一直空下去） */
-        /* 按 value 直接找，不手算下标（optgroup 之后顺序更难数对） */
         let at = 0;
         if (st.ipAlt) {
-            let found = -1;
             for (let i = 0; i < ipSel.options.length; i++) {
-                if (String(ipSel.options[i].value) === st.ipAlt) { found = i; break; }
+                if (String(ipSel.options[i].value) === st.ipAlt) { at = i; break; }
             }
-            if (found >= 0) at = found;
-            else st.ipAlt = '';   /* 换视图后旧筛选不存在了，落回全部分类 */
         }
         ipSel.selectedIndex = at;
-        /* 有些 WebView 在 innerHTML 重建 option 之后，光设 selectedIndex 视觉上不跟着走，
-           再显式把那个 option 标成 selected 一次 */
         try {
             const o = ipSel.options && ipSel.options[at];
             if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
         } catch (err) { /* 忽略 */ }
     }
+    /* 二级下拉：服装列这一大类下的子类，作品列这一大类下的具体作品 */
+    renderLibSubSelect(tag, view, src, st);
     let hit = !q ? src : src.filter((x) => {
         const hay = (view === 'work')
             ? [x.name, x.tag, x.cat, x.year, x.kind, x.region].join(' ')
             : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
         return hay.toLowerCase().indexOf(q) >= 0;
     });
-    /* 分类筛选：作品按 workMeta 的分类名；服装支持三种值 ——
-       #大类（该大类下任意子类命中都算）、@子类id（老版本存的，兼容）、细分类名 */
+    /* 分类筛选：一级是大类名（数据里的 x.cat），二级在它之上再收窄 ——
+       服装按条目 ids 里有没有这个「大类id:子类id」，作品直接按 tag 命中 */
     if (st.ipAlt) {
-        const key = String(st.ipAlt);
-        if (view === 'outfit' && key.charAt(0) === '#') {
-            const bigName = key.slice(1);
-            const ids = new Set();
-            for (const c of RANOBE_OUTFIT_TAXONOMY) {
-                if (String(c.name || '') !== bigName) continue;
-                for (const sub of (c.subs || [])) ids.add(String(sub[0] || ''));
-            }
-            hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.some((id) => ids.has(String(id))));
-        } else if (view === 'outfit' && key.charAt(0) === '@') {
-            const sid = key.slice(1);
-            hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.indexOf(sid) >= 0);
+        hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.ipAlt);
+    }
+    if (st.ipSub) {
+        if (view === 'outfit') {
+            hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.indexOf(st.ipSub) >= 0);
         } else {
-            hit = hit.filter((x) => String((x && x.cat) || '').trim() === key);
+            hit = hit.filter((x) => String(x.tag || '') === st.ipSub);
         }
     }
-    libSetText(tag, 'Count', (q || st.ipAlt) ? (hit.length + ' / ' + src.length) : String(hit.length));
+    libSetText(tag, 'Count', (q || st.ipAlt || st.ipSub) ? (hit.length + ' / ' + src.length) : String(hit.length));
     libSetText(tag, 'Meta', (view === 'work')
         ? ('资料库共 ' + RANOBE_WORK_LIST.length + ' 个作品' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : ''))
         : ('资料库共 ' + RANOBE_OUTFITS.length + ' 套服装' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : '')));
@@ -10324,6 +10330,10 @@ function libPanelHtml(tag, cfg) {
             : '')
         + '</div>'
         /* 分类翻页条：放在筛选区外面、单独占一整行，不和「分类」那行的下拉 / 分类操作按钮挤在一起 */
+        /* 第二级分类（服装的子类 / 作品视图里的具体作品），只有一级选了带下级的分类才显示 */
+        + (C.ipFilter ? ('<div class="st-chatu8-field" ' + d('IpSubWrap') + ' style="display:none">'
+            + '<label ' + d('IpSubLabel') + '>二级分类</label>'
+            + '<select class="st-chatu8-select" ' + d('IpSub') + '></select></div>') : '')
         + (C.ipFilter ? ('<div class="dna-pager-box" ' + d('IpPager') + '></div>') : '')
         + '<div class="dna-actions">'
         + '<button class="st-chatu8-btn" ' + d('SelAll') + '>全选搜索结果</button>'
@@ -11086,7 +11096,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.18</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.19</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13319,7 +13329,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.18';
+const DNA_VERSION = '3.4.19';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13875,18 +13885,39 @@ function bindPanel() {
                以前靠 libViewOf 推断，两个视图来回切时容易判错，把分类名写进 ip，列表就直接空了 */
             const pick = String((sel && sel.getAttribute && sel.getAttribute('data-pick')) || '');
             const inAlt = (pick === 'work' || pick === 'outfit');
-            if (inAlt) st2.ipAlt = v;
-            else st2.ip = v;
+            if (inAlt) {
+                /* 换了大类，旧的二级选择就不作数了 */
+                if (st2.ipAlt !== v) st2.ipSub = '';
+                st2.ipAlt = v;
+            } else st2.ip = v;
             st2.page = 1;
             saveSettings(true);
             /* 选完给一句回执：下拉本身在个别 WebView 上会不跟着走，这行字保证看得见到底筛了什么 */
             /* 空值 = 不筛，别拿 ipLabel('') 那句「未标注作品」当回执，看着像选了空分类 */
-            toast(inAlt ? ('分类筛选：' + (v ? (String(v).charAt(0) === '@' ? (() => { const f = ranobeOutfitSubCats().find((x) => ('@' + x.id) === v); return f ? f.name : v.slice(1); })() : v) : '全部分类'))
+            toast(inAlt ? ('分类：' + (v || '全部分类'))
                 : ('作品：' + (v ? ipLabel(v, libScopeOf(tag)) : '全部作品')));
             libRepaint(tag).catch(() => { /* 忽略 */ });
         };
         one('Ip', 'change', onIpPick);
         one('Ip', 'input', onIpPick);
+        /* 二级下拉：服装选子类、作品选具体作品，都只改 ipSub，不动一级 */
+        const onIpSubPick = (e) => {
+            const st3 = libState(libScopeOf(tag));
+            const sel3 = libEl(tag, 'IpSub');
+            let v3 = String((e && e.target && e.target.value) || '');
+            try {
+                const at3 = (sel3 && typeof sel3.selectedIndex === 'number') ? sel3.selectedIndex : -1;
+                const o3 = (at3 >= 0 && sel3.options) ? sel3.options[at3] : null;
+                if (o3) v3 = String(o3.value == null ? '' : o3.value);
+            } catch (err) { /* 忽略 */ }
+            if (st3.ipSub === v3) return;
+            st3.ipSub = v3;
+            st3.page = 1;
+            saveSettings(true);
+            libRepaint(tag).catch(() => { /* 忽略 */ });
+        };
+        one('IpSub', 'change', onIpSubPick);
+        one('IpSub', 'input', onIpSubPick);
         /* 作品内分组：点一个组就只留这个组里的角色 */
         one('Groups', 'click', (e) => {
             const b = (e.target && e.target.closest) ? e.target.closest('[data-ipgroup]') : null;
@@ -15912,7 +15943,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.18 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.19 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16109,6 +16140,15 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.19',
+        date: '2026-12-11',
+        changes: [
+            '重做：服装区分类改成两级下拉 —— 先选大类（8 个），再选子类（水手服 / 原神 …）',
+            '重做：作品区分类同样两级 —— 先选大类（23 个），再选具体作品',
+            '修复：服装子类以前一条都匹配不上（拿子类 id 去比「大类id:子类id」，永远对不上）'
+        ]
+    },
     {
         version: '3.4.18',
         date: '2026-12-11',
@@ -16525,7 +16565,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.18';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.19';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

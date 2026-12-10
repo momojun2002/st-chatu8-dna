@@ -8730,11 +8730,15 @@ function ranobeOutfitSubList() {
         const parentName = String(c.name || '');
         for (const sub of (c.subs || [])) {
             if (!Array.isArray(sub) || !sub[0]) continue;
-            const key = parentId + ':' + String(sub[0]);
+            /* subs 里第一项本身就带大类前缀（"school:sailor"）。以前又拼了一次
+               parentId，变成 school:school:sailor，一个都对不上，所以计数全是 0。
+               这里只在缺前缀时才补。 */
+            const raw = String(sub[0]);
+            const key = (raw.indexOf(':') >= 0) ? raw : (parentId + ':' + raw);
             list.push({
                 parent: parentName,
-                id: key,                       /* 存成 school:sailor，跟条目 ids 一致 */
-                name: String(sub[1] || sub[0]),
+                id: key,
+                name: String(sub[1] || raw),
                 n: cnt.get(key) || 0
             });
         }
@@ -8798,7 +8802,9 @@ async function renderLibAlt(tag, view) {
         try { ipSel.setAttribute('data-pick', view); } catch (e) { /* 忽略 */ }
         /* 一级下拉只放「大类」：服装 8 个、作品 23 个，名字就是数据里的 x.cat。
            子类 / 具体作品放在二级下拉，见下面的 renderLibSubSelect。 */
-        if (st.ipAlt && !cats.some((c) => c.name === st.ipAlt)) { st.ipAlt = ''; st.ipSub = ''; }
+        /* 注意 cats 可能是空的（目录还没载入 / 正在重载）。空数组上 some 恒为 false，
+           不加 cats.length 判断就会把刚选好的分类直接清掉 —— 这正是「选完还是全部」的原因 */
+        if (st.ipAlt && cats.length && !cats.some((c) => c.name === st.ipAlt)) { st.ipAlt = ''; st.ipSub = ''; }
         if (cats.length) {
             ipSel.disabled = false;
             ipSel.innerHTML = '<option value="">全部分类 · 共 ' + src.length + ' 个'
@@ -8852,6 +8858,8 @@ async function renderLibAlt(tag, view) {
     if (!src.length) {
         listBox.innerHTML = '<div class="dna-empty">还没下载资料库目录：点「分类操作 → 重载内置库」，'
             + '会从远程资料库按清单下载（带进度条）。</div>';
+        /* 目录空的时候二级下拉也收起来，别留一个空的在那儿 */
+        try { renderLibSubSelect(tag, view, src, st); } catch (e) { /* 忽略 */ }
         if (pagerBox) pagerBox.innerHTML = '';
         renderLibCrumb(tag);
         return;
@@ -11096,7 +11104,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.19</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.20</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13329,7 +13337,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.19';
+const DNA_VERSION = '3.4.20';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13871,19 +13879,35 @@ function bindPanel() {
         /* 下拉改选：commit 一次。change / input 都挂上（个别 WebView 的原生下拉只发其中一个），
            名字优先从选中项的下标反查 —— 有些环境里 e.target.value 会和 option 对不上，
            反查一遍最稳。 */
+        /* change 和 input 会连着派发两趟。第一趟处理完会重画下拉，
+           第二趟再读一遍 selectedIndex 就可能读到被重置的位置，把刚写好的分类冲掉。
+           这里用一个很短的时间窗把第二趟挡掉。 */
+        let ipPickAt = 0;
         const onIpPick = (e) => {
+            const now = Date.now();
+            if (now - ipPickAt < 200) return;
+            ipPickAt = now;
             const st2 = libState(libScopeOf(tag));
             const sel = libEl(tag, 'Ip');
-            let v = String((e && e.target && e.target.value) || '');
-            try {
-                const at = (sel && typeof sel.selectedIndex === 'number') ? sel.selectedIndex : -1;
-                const o = (at >= 0 && sel.options) ? sel.options[at] : null;
-                if (o) v = String(o.value == null ? '' : o.value);
-            } catch (err) { /* 忽略 */ }
+            /* 以事件自己带的 value 为准：它在派发那一刻就固定了，
+               不像 selectedIndex 会被随后的重画改掉。事件没给 value 才回退去查下标 */
+            const evVal = (e && e.target && typeof e.target.value === 'string') ? e.target.value : null;
+            let v = (evVal != null) ? evVal : '';
+            if (evVal == null) {
+                try {
+                    const at = (sel && typeof sel.selectedIndex === 'number') ? sel.selectedIndex : -1;
+                    const o = (at >= 0 && sel.options) ? sel.options[at] : null;
+                    if (o) v = String(o.value == null ? '' : o.value);
+                } catch (err) { /* 忽略 */ }
+            }
             /* 作品 / 服装视图筛的是「分类名」，分类视图筛的是「作品 tag」，各存各的 */
             /* 以这个下拉自己的标记为准：alt 视图写 ipAlt（分类名），分类视图写 ip（作品 tag）。
                以前靠 libViewOf 推断，两个视图来回切时容易判错，把分类名写进 ip，列表就直接空了 */
-            const pick = String((sel && sel.getAttribute && sel.getAttribute('data-pick')) || '');
+            let pick = String((sel && sel.getAttribute && sel.getAttribute('data-pick')) || '');
+            /* 万一属性没写上（元素刚重建），按当前视图兜底，别把分类名当成作品 tag 写进 ip */
+            if (!pick) {
+                try { const vw = libViewOf(libScopeOf(tag)); if (vw === 'work' || vw === 'outfit') pick = vw; } catch (err) { /* 忽略 */ }
+            }
             const inAlt = (pick === 'work' || pick === 'outfit');
             if (inAlt) {
                 /* 换了大类，旧的二级选择就不作数了 */
@@ -15943,7 +15967,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.19 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.20 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16140,6 +16164,14 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.20',
+        date: '2026-12-11',
+        changes: [
+            '修复：选完分类还是显示全部、要切一下视图才生效（目录为空时把已选分类清掉了）',
+            '修复：大分类下的子分类计数全是 0（子类 id 前缀重复拼了一次）'
+        ]
+    },
     {
         version: '3.4.19',
         date: '2026-12-11',
@@ -16565,7 +16597,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.19';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.20';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

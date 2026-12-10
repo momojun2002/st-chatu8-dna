@@ -8699,6 +8699,24 @@ function renderLibGroups(tag) {
     box.style.display = '';
 }
 
+/* 「作品 / 服装」页签的高亮跟着当前栏位走。
+   以前 active 只在面板生成那一刻写进 HTML，之后切栏位从不更新 ——
+   点了「作品」列表变了、按钮却不高亮，看着像绑定丢了，再点一下又退回去。 */
+function syncLibViewTabs(tag) {
+    const view = libViewOf(libScopeOf(tag));
+    const tabs = document.querySelectorAll('[data-dna="' + tag + 'View"]');
+    for (let i = 0; i < tabs.length; i++) {
+        const b = tabs[i];
+        const v = String(b.getAttribute('data-view') || '');
+        const on = (v === view);
+        try {
+            if (b.classList) {
+                if (on) b.classList.add('active'); else b.classList.remove('active');
+            }
+        } catch (e) { /* 忽略 */ }
+    }
+}
+
 /* 按当前栏位重画一次：作品 / 服装视图直接走 renderLibAlt，
    别绕 renderLib —— 绕一趟万一视图判断出岔子，翻页会掉进角色列表 */
 function libRepaint(tag) {
@@ -8789,6 +8807,7 @@ function renderLibSubSelect(tag, view, src, st) {
 /* 作品 / 服装这两个视图的渲染：按搜索词 + 分类过滤 + 分页 */
 async function renderLibAlt(tag, view) {
     const st = libState(libScopeOf(tag));
+    try { syncLibViewTabs(tag); } catch (e) { /* 忽略 */ }
     const listBox = libEl(tag, 'List');
     const pagerBox = libEl(tag, 'Pager');
     const ipSel = libEl(tag, 'Ip');
@@ -8907,6 +8926,7 @@ async function renderLibAlt(tag, view) {
 async function renderLib(tag) {
     const tab = document.querySelector('#dna-tab');
     if (!tab) return;
+    try { syncLibViewTabs(tag); } catch (e) { /* 忽略 */ }
     try { ensureIpPagerStyle(); } catch (e) { /* 忽略 */ }
     const scope = libScopeOf(tag);
     const seq = (LIB_RENDER_SEQ[scope] = (LIB_RENDER_SEQ[scope] || 0) + 1);
@@ -11104,7 +11124,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.20</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.4.21</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13337,7 +13357,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.20';
+const DNA_VERSION = '3.4.21';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13849,11 +13869,14 @@ function bindPanel() {
                 ? '内置库来源：我导入的那份（点「重载内置库」生效）'
                 : '内置库来源：远程资料库（点「重载内置库」生效）');
         });
-        /* 三个栏位：分类 / 作品 / 服装 */
-        tab.querySelectorAll('[data-dna="ranobeView"]').forEach((b) => {
+        /* 三个栏位：分类 / 作品 / 服装。
+           两个页签（ranobe / ranobewb）各有一套按钮，所以按后缀选、并按按钮自己的
+           前缀决定改哪个 scope —— 以前写死 'ranobe'，另一页点了改的是别处的状态。 */
+        tab.querySelectorAll('[data-dna$="View"][data-view]').forEach((b) => {
             b.addEventListener('click', () => {
+                const own = String(b.getAttribute('data-dna') || '').replace(/View$/, '') || 'ranobe';
                 const v = String(b.getAttribute('data-view') || 'cat');
-                const st = libState('ranobe');
+                const st = libState(libScopeOf(own));
                 /* 再点一次已激活的页签 = 取消，退回默认的分类页 */
                 const want = (st.view === v) ? 'cat' : v;
                 st.view = (want === 'work' || want === 'outfit') ? want : 'cat';
@@ -13861,7 +13884,8 @@ function bindPanel() {
                 st.cameFrom = '';
                 st.page = 1;
                 saveSettings(true);
-                libRepaint(tag).catch(() => { /* 忽略 */ });
+                try { syncLibViewTabs(own); } catch (e) { /* 忽略 */ }
+                libRepaint(own).catch(() => { /* 忽略 */ });
             });
         });
         one('BuiltinExport', 'click', () => onBuiltinExport(tag));
@@ -15967,7 +15991,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.20 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.4.21 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16164,6 +16188,14 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.4.21',
+        date: '2026-12-11',
+        changes: [
+            '修复：切到作品 / 服装后页签不高亮，看着像绑定丢了、再点一下又退回分类',
+            '修复：同人世界书那一页的「作品 / 服装」按钮没绑上事件，点了没反应'
+        ]
+    },
     {
         version: '3.4.20',
         date: '2026-12-11',
@@ -16597,7 +16629,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.20';
+window.__ST_CHATU8_DNA_VERSION__ = '3.4.21';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

@@ -10286,7 +10286,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12050,6 +12050,54 @@ function injectIntoChatu8() {
     return true;
 }
 
+/* 收纳盒弹出来该放哪：纯计算，方便单测。
+   wr = 按钮容器的 getBoundingClientRect()，vw / vh = 视口宽高。
+   水平上右边缘尽量贴屏幕右侧（用户要的「最右边」），再整体夹回视口；
+   垂直上下方放不下就改成往上弹，高度一律封顶到那侧还剩多少。 */
+function presetBoxPos(wr, vw, vh) {
+    const gap = 6;
+    const pad = 8;
+    const width = Math.max(200, Math.min(290, vw - pad * 2));
+    /* 右边缘：按钮右边再多探一点，最多到屏幕右侧留 pad */
+    const rightEdge = Math.min(wr.right + pad, vw - pad);
+    const left = Math.max(pad, Math.min(rightEdge - width, vw - width - pad));
+    const below = vh - wr.bottom - gap - pad;
+    const above = wr.top - gap - pad;
+    const down = (below >= 200) || (below >= above);
+    return {
+        width,
+        left,
+        up: !down,
+        top: down ? (wr.bottom + gap) : null,
+        bottom: down ? null : (wr.height + gap),
+        maxHeight: Math.max(160, down ? below : above),
+        origin: down ? 'top right' : 'bottom right'
+    };
+}
+
+/* 把算好的位置落到面板上（absolute，坐标相对按钮容器） */
+function placePresetBox(wrap, dd) {
+    if (!wrap || !dd || typeof wrap.getBoundingClientRect !== 'function') return;
+    let wr;
+    try { wr = wrap.getBoundingClientRect(); } catch (e) { return; }
+    if (!wr || (!wr.width && !wr.height)) return;      /* 还没布局，交给 CSS 默认值 */
+    const vw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 360);
+    const vh = Math.max(360, window.innerHeight || document.documentElement.clientHeight || 640);
+    const p = presetBoxPos(wr, vw, vh);
+    dd.style.width = p.width + 'px';
+    dd.style.left = (p.left - wr.left) + 'px';
+    dd.style.right = 'auto';
+    dd.style.maxHeight = p.maxHeight + 'px';
+    dd.style.transformOrigin = p.origin;
+    if (p.up) {
+        dd.style.top = 'auto';
+        dd.style.bottom = p.bottom + 'px';
+    } else {
+        dd.style.top = (p.top - wr.top) + 'px';
+        dd.style.bottom = 'auto';
+    }
+}
+
 /* 预设收纳盒：本体 setupPresetBoxes 只在设置面板初始化时跑一次，DNA 页签是后注入的，
    所以这里自己绑一份（类名与本体一致，样式直接复用 presetBox.css）。 */
 function bindPresetBoxes(tab) {
@@ -12076,6 +12124,8 @@ function bindPresetBoxes(tab) {
             closeAll(dd);
             dd.classList.toggle('is-open', !open);
             btn.classList.toggle('is-active', !open);
+            /* 打开时按当前视口摆位置：贴屏幕右侧、放不下就往上弹、高度封顶 */
+            if (!open) placePresetBox(wrap, dd);
         });
         if (close) close.addEventListener('click', (e) => {
             e.preventDefault();
@@ -12519,7 +12569,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.1';
+const DNA_VERSION = '3.7.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14982,7 +15032,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15179,6 +15229,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.7.2',
+        date: '2026-12-11',
+        changes: [
+            '修复：库操作面板打开时按屏幕实际宽高摆位，右边缘贴屏幕右侧，下方放不下就向上弹，高度封顶后可滚动，不再跑出屏幕'
+        ]
+    },
     {
         version: '3.7.1',
         date: '2026-12-11',
@@ -15633,7 +15690,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.1';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

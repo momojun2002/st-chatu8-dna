@@ -3266,27 +3266,6 @@ dialog.dna-modal-mask::backdrop {
 }
 
 
-/* ---------------------------- 分类下拉翻页条 ---------------------------- */
-/* 分类近万个，下拉每页 1000 个。这条独占一行（100% 宽 + 上边虚线），
-   不和上面的下拉 / 分类操作按钮挤在同一条线上 */
-#st-chatu8-settings #dna-tab .dna-ippager {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 5px;
-    width: 100%;
-    margin-top: 10px;
-    padding: 10px 0 0;
-    border-top: 1px dashed var(--st-chatu8-border-color, rgba(128, 128, 128, .3));
-}
-#st-chatu8-settings #dna-tab .dna-ippager .dna-page-info {
-    margin-left: 6px;
-    font-size: .76rem;
-    opacity: .7;
-    white-space: nowrap;
-}
-
 /* ============================================================
  * 独立版兜底（st-chatu8-dna）
  * 这三块是为了「没装 / 没启用智绘姬」时档案库依然完整可用：
@@ -3910,12 +3889,14 @@ dialog.dna-modal-mask::backdrop {
 #st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;font-size:.74rem;line-height:1;cursor:pointer;border-radius:6px;border:1px solid var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-accent-primary,#4a90e2);background:transparent}
 #st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local:hover{background:var(--st-chatu8-accent-primary,#4a90e2);border-color:var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-text-highlight,#fff)}
 #st-chatu8-settings #dna-tab .dna-item-name-row .dna-copy-to-local i{font-size:.72rem}
-/* 同人库三个栏位：分类（角色）/ 作品 / 服装 */
-#st-chatu8-settings #dna-tab .dna-view-tabs{display:flex;gap:6px;margin:0 0 8px}
-#st-chatu8-settings #dna-tab .dna-view-tab{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 8px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.3));border-radius:8px;background:transparent;color:inherit;font-size:.85rem;line-height:1;cursor:pointer;transition:border-color .16s,background-color .16s,color .16s}
-#st-chatu8-settings #dna-tab .dna-view-tab:hover{border-color:var(--st-chatu8-accent-secondary,rgba(128,128,128,.6))}
-#st-chatu8-settings #dna-tab .dna-view-tab.active{border-color:var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-accent-primary,#4a90e2);background:rgba(74,144,226,.12)}
-#st-chatu8-settings #dna-tab .dna-view-tab i{font-size:.8rem}
+#st-chatu8-settings #dna-tab .dna-atlas{display:grid;gap:.6rem;margin:.6rem 0}
+#st-chatu8-settings #dna-tab .dna-atlas nav,#st-chatu8-settings #dna-tab .dna-atlas>div{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+#st-chatu8-settings #dna-tab .dna-atlas label{display:grid;gap:.25rem;min-width:0}
+#st-chatu8-settings #dna-tab .dna-atlas button,#st-chatu8-settings #dna-tab .dna-atlas-row{color:inherit;background:transparent;border:1px solid var(--st-chatu8-border-color,#8886);border-radius:6px;padding:.45rem .65rem;cursor:pointer}
+#st-chatu8-settings #dna-tab .dna-atlas button[aria-pressed=true]{border-color:var(--st-chatu8-accent-primary,#4a90e2);font-weight:700}
+#st-chatu8-settings #dna-tab .dna-atlas-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;text-align:start;overflow-wrap:anywhere;margin:.2rem 0}
+#st-chatu8-settings #dna-tab .dna-atlas-row small{grid-column:1;opacity:.75}
+#st-chatu8-settings #dna-tab .dna-atlas-row span{grid-column:2;grid-row:1/3;align-self:center}
 /* 资料库下载进度条 */
 #st-chatu8-settings #dna-tab .dna-ranobe-progress{margin:0 0 8px}
 #st-chatu8-settings #dna-tab .dna-progress-bar{height:6px;border-radius:999px;background:var(--st-chatu8-border-color,rgba(128,128,128,.25));overflow:hidden}
@@ -4080,57 +4061,6 @@ dialog.dna-modal-mask::backdrop {
     justify-content:center;
     font-size:.8rem
 }
-/* 路径导航（分类 ▸ 作品 ▸ 角色） */
-#st-chatu8-settings #dna-tab .dna-lib-crumb{
-    display:flex;
-    align-items:center;
-    gap:7px;
-    flex-wrap:wrap;
-    margin:0 0 10px;
-    min-height:26px;
-    font-size:.8rem
-}
-#st-chatu8-settings #dna-tab .dna-lib-crumb:empty{display:none}
-#st-chatu8-settings #dna-tab .dna-crumb-back{
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    border:0;
-    padding:5px 11px;
-    border-radius:999px;
-    background:rgba(74,144,226,.16);
-    color:inherit;
-    font-size:.78rem;
-    cursor:pointer;
-    transition:background-color .14s
-}
-#st-chatu8-settings #dna-tab .dna-crumb-back:hover{background:rgba(74,144,226,.3)}
-#st-chatu8-settings #dna-tab .dna-crumb-back i{font-size:.7rem}
-#st-chatu8-settings #dna-tab .dna-crumb-cur{
-    display:inline-flex;
-    align-items:baseline;
-    gap:6px;
-    min-width:0;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-    font-weight:600
-}
-#st-chatu8-settings #dna-tab .dna-crumb-n{
-    font-size:.72rem;
-    font-weight:400;
-    opacity:.55
-}
-#st-chatu8-settings #dna-tab .dna-crumb-sep{opacity:.3;font-size:.8rem}
-/* 主返回按钮（角色页回作品列表）：实心，绝对不会看漏 */
-#st-chatu8-settings #dna-tab .dna-crumb-back-main{
-    background:rgba(74,144,226,.92);
-    color:#fff;
-    font-weight:600;
-    padding:6px 14px;
-    box-shadow:0 1px 7px rgba(74,144,226,.4)
-}
-#st-chatu8-settings #dna-tab .dna-crumb-back-main:hover{background:rgba(74,144,226,1)}
 /* 开屏公告 */
 #st-chatu8-settings #dna-tab .dna-notice,
 .dna-notice{
@@ -4269,57 +4199,6 @@ dialog.dna-modal-mask::backdrop {
     border-color:rgba(74,144,226,1)
 }
 .dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
-/* 作品内分组条（v4.6.0 workTaxonomy：原神→国度、海贼王→势力…） */
-#st-chatu8-settings #dna-tab .dna-lib-groups{
-    display:flex;
-    flex-direction:column;
-    gap:7px;
-    margin:0 0 10px
-}
-#st-chatu8-settings #dna-tab .dna-grp-row{
-    display:flex;
-    align-items:flex-start;
-    gap:9px;
-    flex-wrap:wrap
-}
-#st-chatu8-settings #dna-tab .dna-grp-title{
-    flex:0 0 auto;
-    font-size:.76rem;
-    font-weight:700;
-    opacity:.6;
-    padding:3px 0
-}
-#st-chatu8-settings #dna-tab .dna-grp-chips{
-    display:flex;
-    flex-wrap:wrap;
-    gap:6px;
-    min-width:0
-}
-#st-chatu8-settings #dna-tab .dna-grp-chip{
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    border:1px solid rgba(128,128,128,.28);
-    background:rgba(128,128,128,.08);
-    color:inherit;
-    border-radius:99px;
-    padding:3px 10px;
-    font-size:.76rem;
-    line-height:1.5;
-    cursor:pointer;
-    transition:background-color .14s,border-color .14s
-}
-#st-chatu8-settings #dna-tab .dna-grp-chip:hover{background:rgba(128,128,128,.2)}
-#st-chatu8-settings #dna-tab .dna-grp-chip.is-on{
-    background:rgba(74,144,226,.22);
-    border-color:rgba(74,144,226,.6);
-    font-weight:600
-}
-#st-chatu8-settings #dna-tab .dna-grp-n{
-    font-size:.7rem;
-    opacity:.6;
-    font-weight:400
-}
 /* 资料库新版本提示条 */
 #st-chatu8-settings #dna-tab .dna-ver-tip{
     display:flex;

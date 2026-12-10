@@ -3963,6 +3963,10 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
 /* 电脑版：同人资料库 / 世界书生成 —— 搜索与分类并排、条目铺成多列、面板限宽 */
 #st-chatu8-settings #dna-tab .dna-lib-filters{display:grid;grid-template-columns:1fr;gap:10px;align-items:end}
 #st-chatu8-settings #dna-tab .dna-lib-filters>.st-chatu8-field{margin-bottom:0}
+#st-chatu8-settings #dna-tab .dna-lib-filters>.st-chatu8-field:only-child{grid-column:1/-1}
+#st-chatu8-settings #dna-tab .dna-search-row{display:flex;align-items:center;gap:8px;min-width:0}
+#st-chatu8-settings #dna-tab .dna-search-row>.st-chatu8-text-input{flex:1 1 auto;min-width:0}
+#st-chatu8-settings #dna-tab .dna-search-row>.st-chatu8-preset-box-wrapper{flex:0 0 auto}
 #st-chatu8-settings #dna-tab.dna-desktop .dna-lib-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 #st-chatu8-settings #dna-tab.dna-desktop .dna-panel[data-dna-panel="ranobe"],
 #st-chatu8-settings #dna-tab.dna-desktop .dna-panel[data-dna-panel="ranobewb"]{width:100%;max-width:1180px;margin-left:auto;margin-right:auto}
@@ -9474,11 +9478,10 @@ function libPanelHtml(tag, cfg) {
             + '<div class="dna-ver-tip" data-dna="ranobeVerTip" style="display:none"></div>') : '')
         + '<div class="dna-lib-filters">'
         + '<div class="st-chatu8-field"><label>搜索</label>'
-        + '<input type="text" class="st-chatu8-text-input" ' + d('Search') + ' placeholder="' + C.searchPh + '"></div>'
+        + '<div class="dna-search-row">'
+        + '<input type="text" class="st-chatu8-text-input" ' + d('Search') + ' placeholder="' + C.searchPh + '">'
         + (C.atlas
-            ? ('<div class="st-chatu8-field"><label>库操作</label>'
-                + '<div class="st-chatu8-profile-controls">'
-                + '<div class="st-chatu8-preset-box-wrapper">'
+            ? ('<div class="st-chatu8-preset-box-wrapper">'
                 + '<button type="button" class="st-chatu8-icon-btn st-chatu8-preset-box-btn" title="库操作收纳盒"><i class="fa-solid fa-table-cells"></i></button>'
                 + '<div class="st-chatu8-preset-box-dropdown">'
                 + '<div class="st-chatu8-preset-box-header">'
@@ -9522,7 +9525,7 @@ function libPanelHtml(tag, cfg) {
                 + '<input type="file" accept=".json,application/json" style="display:none" ' + d('BuiltinFile') + '>'
                 + '</div>')
             : '')
-        + '</div>'
+        + '</div></div>'
         + '<div class="dna-actions">'
         + '<button class="st-chatu8-btn" ' + d('SelAll') + '>全选搜索结果</button>'
         + '<button class="st-chatu8-btn" ' + d('SelNone') + '>取消全选</button>'
@@ -10283,7 +10286,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12516,7 +12519,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.0';
+const DNA_VERSION = '3.7.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14979,7 +14982,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15176,6 +15179,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    {
+        version: '3.7.1',
+        date: '2026-12-11',
+        changes: [
+            '修复：同人库「库操作」伸缩块弹到屏幕外面 —— 按钮挪到搜索栏右边，面板右对齐向左展开，高度封顶可滚动'
+        ]
+    },
     {
         version: '3.7.0', date: '2026-12-11',
         changes: ['更新：同人库分类系统按内置资料库重写，独立作品、系列合集、服装和角色共用搜索与分类结果。', '支持：作品内角色分组、服装跨类标签和按系列键归集合并，列表与分类计数使用同一批记录。']
@@ -15623,7 +15633,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

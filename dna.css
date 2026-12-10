@@ -3224,6 +3224,25 @@ dialog.dna-modal-mask::backdrop {
 #st-chatu8-settings #dna-tab .dna-lib-filters > .st-chatu8-field {
     margin-bottom: 0;
 }
+#st-chatu8-settings #dna-tab .dna-lib-filters > .st-chatu8-field:only-child {
+    grid-column: 1 / -1;
+}
+
+#st-chatu8-settings #dna-tab .dna-search-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+#st-chatu8-settings #dna-tab .dna-search-row > .st-chatu8-text-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#st-chatu8-settings #dna-tab .dna-search-row > .st-chatu8-preset-box-wrapper {
+    flex: 0 0 auto;
+}
 
 #st-chatu8-settings #dna-tab.dna-desktop .dna-lib-filters {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -3688,6 +3707,9 @@ dialog.dna-modal-mask::backdrop {
     z-index: 1050;
     width: 290px;
     max-width: min(290px, calc(100vw - 20px));
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--st-chatu8-dropdown-list-bg, var(--st-chatu8-bg-primary, #ffffff));
     border: 1px solid var(--st-chatu8-border-color, rgba(0, 0, 0, 0.15));
     border-radius: var(--st-chatu8-border-radius, 10px);

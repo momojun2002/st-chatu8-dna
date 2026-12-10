@@ -382,9 +382,9 @@ function loadSettings() {
             ipPage: (parseInt(o.ipPage, 10) >= 1) ? parseInt(o.ipPage, 10) : 1,
             page: (parseInt(o.page, 10) >= 1) ? parseInt(o.page, 10) : 1,
             view: (o.view === 'work' || o.view === 'outfit') ? o.view : 'cat',
-            ipAlt: typeof o.ipAlt === 'string' ? o.ipAlt : '',
-            /* 第二级：服装视图存子类 id（school:sailor），作品视图存作品 tag */
-            ipSub: typeof o.ipSub === 'string' ? o.ipSub : '',
+            /* 分类栏：cat = 大类名（空=全部），sub = 子类 id（空=全部子类） */
+            cat: typeof o.cat === 'string' ? o.cat : '',
+            sub: typeof o.sub === 'string' ? o.sub : '',
             /* 作品内分组（v4.6.0 workTaxonomy）："facetId::组名"，空 = 看这个作品的全部角色 */
             ipGroup: typeof o.ipGroup === 'string' ? o.ipGroup : '',
             cameFrom: (o.cameFrom === 'work' || o.cameFrom === 'outfit') ? o.cameFrom : '',
@@ -3038,9 +3038,6 @@ function ipCounts(all, scope) {
 /* 同步作品下拉的选项；选项没变就不重建，免得把正在点的那一下顶掉 */
 function fillIpSelect(sel, all, curIp, q, hitW, scope, tag) {
     if (!sel) return '';
-    /* 这个下拉此刻代表「分类视图的作品筛选」，不是作品区里的分类筛选。
-       标记写在下拉自己身上，change 时直接读，不再靠全局视图状态去猜。 */
-    try { sel.setAttribute('data-pick', 'cat'); } catch (e) { /* 忽略 */ }
     /* 下拉下面的分类翻页条 + 分页状态（tag 没传就退化成不分页） */
     const pager = tag ? libEl(tag, 'IpPager') : null;
     const st = tag ? libState(scope) : null;
@@ -3115,10 +3112,9 @@ function libState(scope) {
     if (typeof bag.wiped !== 'boolean') bag.wiped = false;
     /* view：同人库的栏位 —— cat 分类（角色，默认）/ work 作品 / outfit 服装 */
     if (bag.view !== 'work' && bag.view !== 'outfit') bag.view = 'cat';
-    /* ipAlt：作品 / 服装视图里的一级分类（大类名），跟分类视图的 ip（作品 tag）互不干扰 */
-    if (typeof bag.ipAlt !== 'string') bag.ipAlt = '';
-    /* ipSub：二级 —— 服装存子类 id（如 school:sailor），作品存作品 tag；空 = 这一大类全部 */
-    if (typeof bag.ipSub !== 'string') bag.ipSub = '';
+    /* cat / sub：作品 / 服装视图的分类栏状态（按钮式，不用下拉）。空 = 全部 */
+    if (typeof bag.cat !== 'string') bag.cat = '';
+    if (typeof bag.sub !== 'string') bag.sub = '';
     return bag;
 }
 
@@ -4190,10 +4186,31 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_GROUPS_CSS + LIB_VERTIP_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + IP_PAGER_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_CRUMB_CSS + LIB_CRUMB_MAIN_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_GROUPS_CSS + LIB_VERTIP_CSS + LIB_CATBAR_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
+
+const LIB_CATBAR_CSS = String.raw`
+/* ===== 作品 / 服装分类：4 列大类网格 + 子类胶囊（不再用下拉） ===== */
+#st-chatu8-settings #dna-tab .dna-catbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0 0 8px}
+#st-chatu8-settings #dna-tab .dna-catbar.is-off{display:none}
+#st-chatu8-settings #dna-tab .dna-catbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;padding:6px 3px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.3));border-radius:10px;background:rgba(128,128,128,.06);color:inherit;cursor:pointer;line-height:1.2;transition:background-color .14s,border-color .14s,color .14s}
+#st-chatu8-settings #dna-tab .dna-catbtn:hover{border-color:var(--st-chatu8-accent-secondary,rgba(128,128,128,.6))}
+#st-chatu8-settings #dna-tab .dna-catbtn.is-on{background:var(--st-chatu8-accent-primary,#4a90e2);border-color:var(--st-chatu8-accent-primary,#4a90e2);color:#fff}
+#st-chatu8-settings #dna-tab .dna-catbtn.is-on .dna-catbtn-n{color:rgba(255,255,255,.85)}
+#st-chatu8-settings #dna-tab .dna-catbtn-l{font-size:.72rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#st-chatu8-settings #dna-tab .dna-catbtn-n{font-size:.66rem;opacity:.7}
+/* 子类：换行铺满，一屏能看全，不用横滑 */
+#st-chatu8-settings #dna-tab .dna-subbar{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px;padding:7px 8px;border:1px dashed var(--st-chatu8-border-color,rgba(128,128,128,.28));border-radius:9px;background:rgba(128,128,128,.05)}
+#st-chatu8-settings #dna-tab .dna-subbar.is-off{display:none}
+#st-chatu8-settings #dna-tab .dna-subpill{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 9px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.3));border-radius:999px;background:transparent;color:inherit;font-size:.72rem;line-height:1.35;cursor:pointer;transition:background-color .14s,border-color .14s,color .14s}
+#st-chatu8-settings #dna-tab .dna-subpill:hover{border-color:var(--st-chatu8-accent-secondary,rgba(128,128,128,.6))}
+#st-chatu8-settings #dna-tab .dna-subpill.is-on{background:rgba(74,144,226,.16);border-color:var(--st-chatu8-accent-primary,#4a90e2);color:var(--st-chatu8-accent-primary,#4a90e2);font-weight:600}
+#st-chatu8-settings #dna-tab .dna-subpill-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:9em}
+#st-chatu8-settings #dna-tab .dna-subpill-n{font-size:.66rem;opacity:.65}
+#st-chatu8-settings #dna-tab .dna-subpill.is-on .dna-subpill-n{opacity:.85}
+`;
 
 const LIB_CRUMB_CSS = String.raw`
 /* 路径导航（分类 ▸ 作品 ▸ 角色） */
@@ -8487,22 +8504,17 @@ function renderLibCrumb(tag) {
     if (view === 'work' || view === 'outfit') {
         const isWork = (view === 'work');
         const unit = isWork ? '个作品' : '套服装';
-        if (st.ipAlt) {
-            const catN = (ranobeAltCats(view).find((c) => c.name === st.ipAlt) || {}).n || 0;
+        if (st.cat) {
+            const catN = (ranobeAltCats(view).find((c) => c.name === st.cat) || {}).n || 0;
             parts.push('<button type="button" class="dna-crumb-back" data-crumb="cats">'
                 + '<i class="fa-solid fa-chevron-left"></i>全部分类</button>');
-            parts.push('<span class="dna-crumb-cur">' + esc(st.ipAlt)
+            parts.push('<span class="dna-crumb-cur">' + esc(st.cat)
                 + '<span class="dna-crumb-n">' + (catN ? (catN + ' ' + unit) : unit) + '</span></span>');
             /* 二级选了什么也写出来，不然看不出是被哪一层收窄的 */
-            if (st.ipSub) {
-                let subName = String(st.ipSub);
-                if (view === 'outfit') {
-                    const f = ranobeOutfitSubList().find((x) => x.id === st.ipSub);
-                    if (f) subName = f.name;
-                } else {
-                    const f = RANOBE_WORK_LIST.find((x) => String(x.tag || '') === st.ipSub);
-                    if (f) subName = String(f.name || f.tag);
-                }
+            if (st.sub) {
+                let subName = String(st.sub);
+                const f = ranobeOutfitSubList().find((x) => x.id === st.sub);
+                if (f) subName = f.name;
                 parts.push(sep);
                 parts.push('<span class="dna-crumb-cur">' + esc(subName) + '</span>');
             }
@@ -8766,42 +8778,85 @@ function ranobeOutfitSubList() {
 }
 
 /* 二级下拉：服装 = 这一大类下的子类；作品 = 这一大类下的具体作品 */
-function renderLibSubSelect(tag, view, src, st) {
-    const wrap = libEl(tag, 'IpSubWrap');
-    const sel = libEl(tag, 'IpSub');
-    const label = libEl(tag, 'IpSubLabel');
-    if (!wrap || !sel) return;
-    if (!st.ipAlt) { wrap.style.display = 'none'; sel.innerHTML = ''; st.ipSub = ''; return; }
-    let items;
-    if (view === 'outfit') {
-        items = ranobeOutfitSubList()
-            .filter((x) => x.parent === st.ipAlt)
-            .map((x) => ({ v: x.id, t: x.name + '（' + x.n + '）' }));
-        if (label) label.textContent = '子类';
-    } else {
-        items = src
-            .filter((x) => String(x.cat || '').trim() === st.ipAlt)
-            .map((x) => ({ v: String(x.tag || x.name || ''), t: String(x.name || x.tag || '') }))
-            .sort((a, b) => a.t.localeCompare(b.t, 'zh'));
-        if (label) label.textContent = '作品';
+/* 大类按钮栏：4 列网格，每格「名称 + 计数」，第一格永远是「全部」。
+   参考同人图鉴的做法 —— 按钮点起来比下拉稳，也不会被重绘顶掉选中状态。 */
+function renderLibCatBar(tag, view, src, st) {
+    const box = libEl(tag, 'CatBar');
+    if (!box) return;
+    if (!src.length) {
+        /* 目录还没载入：收起，别显示一堆 0 */
+        box.classList.add('is-off');
+        box.innerHTML = '';
+        st.cat = '';
+        st.sub = '';
+        return;
     }
-    if (!items.length) { wrap.style.display = 'none'; sel.innerHTML = ''; st.ipSub = ''; return; }
-    wrap.style.display = '';
-    const all = view === 'outfit' ? ('全部子类 · ' + st.ipAlt) : ('全部 ' + items.length + ' 个作品');
-    sel.innerHTML = '<option value="">' + esc(all) + '</option>'
-        + items.map((x) => '<option value="' + esc(x.v) + '">' + esc(x.t) + '</option>').join('');
-    let at = 0;
-    if (st.ipSub) {
-        for (let i = 0; i < sel.options.length; i++) {
-            if (String(sel.options[i].value) === st.ipSub) { at = i; break; }
+    const cats = ranobeAltCats(view);
+    /* 目录重新载入后旧的分类可能没了 */
+    if (st.cat && !cats.some((c) => c.name === st.cat)) { st.cat = ''; st.sub = ''; }
+    const items = [['', '全部', src.length]].concat(cats.map((c) => [c.name, c.name, c.n]));
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+        const k = items[i][0];
+        const label = items[i][1];
+        const n = items[i][2];
+        out.push('<button type="button" class="dna-catbtn' + (st.cat === k ? ' is-on' : '')
+            + '" data-libcat="' + esc(k) + '" title="' + esc(label) + '（' + n + '）">'
+            + '<span class="dna-catbtn-l">' + esc(label) + '</span>'
+            + '<span class="dna-catbtn-n">' + n + '</span></button>');
+    }
+    box.innerHTML = out.join('');
+    box.classList.remove('is-off');
+}
+
+/* 子类胶囊：只有服装视图选了大类、且这个大类下真有子类时才出现。
+   换行铺满，一屏看全，不做横滑。 */
+function renderLibSubBar(tag, view, src, st) {
+    const box = libEl(tag, 'SubBar');
+    if (!box) return;
+    let items = [];
+    let total = 0;
+    if (view === 'outfit' && st.cat) {
+        /* 子类计数要按「当前大类内」算：一件服装可以同时挂几个子类标签，
+           拿全局统计会出现「全部子类 4654」比大类 3731 还多的怪数 */
+        const cnt = new Map();
+        let inCat = 0;
+        for (let i = 0; i < src.length; i++) {
+            const x = src[i];
+            if (String((x && x.cat) || '').trim() !== st.cat) continue;
+            inCat++;
+            const ids = Array.isArray(x.ids) ? x.ids : [];
+            for (let j = 0; j < ids.length; j++) {
+                const k = String(ids[j] || '').trim();
+                if (k) cnt.set(k, (cnt.get(k) || 0) + 1);
+            }
         }
-        if (!at) st.ipSub = '';   /* 换了大类后旧的子类不在了 */
+        total = inCat;
+        items = ranobeOutfitSubList()
+            .filter((x) => x.parent === st.cat)
+            .map((x) => [x.id, x.name, cnt.get(x.id) || 0])
+            .filter((x) => x[2] > 0);
     }
-    sel.selectedIndex = at;
-    try {
-        const o = sel.options && sel.options[at];
-        if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
-    } catch (e) { /* 忽略 */ }
+    if (!items.length) {
+        box.classList.add('is-off');
+        box.innerHTML = '';
+        st.sub = '';
+        return;
+    }
+    if (st.sub && !items.some((x) => x[0] === st.sub)) st.sub = '';
+    const all = [['', '全部子类', total]].concat(items);
+    const out = [];
+    for (let i = 0; i < all.length; i++) {
+        const k = all[i][0];
+        const label = all[i][1];
+        const n = all[i][2];
+        out.push('<button type="button" class="dna-subpill' + (st.sub === k ? ' is-on' : '') + '"'
+            + ' data-libsub="' + esc(k) + '" title="' + esc(label) + '（' + n + '）">'
+            + '<span class="dna-subpill-l">' + esc(label) + '</span>'
+            + '<span class="dna-subpill-n">' + n + '</span></button>');
+    }
+    box.innerHTML = out.join('');
+    box.classList.remove('is-off');
 }
 
 /* 作品 / 服装这两个视图的渲染：按搜索词 + 分类过滤 + 分页 */
@@ -8813,60 +8868,25 @@ async function renderLibAlt(tag, view) {
     const ipSel = libEl(tag, 'Ip');
     const q = String(st.q || '').trim().toLowerCase();
     const src = (view === 'work') ? RANOBE_WORK_LIST : RANOBE_OUTFITS;
-    /* 分类下拉：作品 / 服装视图筛的是「作品分类 / 服装分类」，选项按当前视图的数据算 */
-    const cats = ranobeAltCats(view);
-    if (ipSel) {
-        ipSel.disabled = false;
-        /* 这个下拉代表「作品 / 服装区里的分类筛选」 */
-        try { ipSel.setAttribute('data-pick', view); } catch (e) { /* 忽略 */ }
-        /* 一级下拉只放「大类」：服装 8 个、作品 23 个，名字就是数据里的 x.cat。
-           子类 / 具体作品放在二级下拉，见下面的 renderLibSubSelect。 */
-        /* 注意 cats 可能是空的（目录还没载入 / 正在重载）。空数组上 some 恒为 false，
-           不加 cats.length 判断就会把刚选好的分类直接清掉 —— 这正是「选完还是全部」的原因 */
-        if (st.ipAlt && cats.length && !cats.some((c) => c.name === st.ipAlt)) { st.ipAlt = ''; st.ipSub = ''; }
-        if (cats.length) {
-            ipSel.disabled = false;
-            ipSel.innerHTML = '<option value="">全部分类 · 共 ' + src.length + ' 个'
-                + (view === 'outfit' ? '套服装' : '个作品') + '</option>'
-                + cats.map((c) => '<option value="' + esc(c.name) + '">'
-                    + esc(c.name) + '（' + c.n + '）</option>').join('');
-        } else {
-            ipSel.disabled = true;
-            ipSel.innerHTML = '<option value="">（资料库还没载入）</option>';
-        }
-        let at = 0;
-        if (st.ipAlt) {
-            for (let i = 0; i < ipSel.options.length; i++) {
-                if (String(ipSel.options[i].value) === st.ipAlt) { at = i; break; }
-            }
-        }
-        ipSel.selectedIndex = at;
-        try {
-            const o = ipSel.options && ipSel.options[at];
-            if (o) { o.selected = true; o.setAttribute('selected', 'selected'); }
-        } catch (err) { /* 忽略 */ }
-    }
-    /* 二级下拉：服装列这一大类下的子类，作品列这一大类下的具体作品 */
-    renderLibSubSelect(tag, view, src, st);
+    /* 分类栏用按钮，不再用下拉：作品 / 服装视图把「分类」那个 select 收起来，
+       改用下面的 4 列大类网格 + 子类胶囊（下拉在这里只会被重绘顶掉选中状态）。 */
+    if (ipSel) ipSel.style.display = 'none';
+    renderLibCatBar(tag, view, src, st);
+    renderLibSubBar(tag, view, src, st);
     let hit = !q ? src : src.filter((x) => {
         const hay = (view === 'work')
             ? [x.name, x.tag, x.cat, x.year, x.kind, x.region].join(' ')
             : [x.n, x.tag, x.wt, x.cat, x.detail, x.w, (x.a || []).join(' ')].join(' ');
         return hay.toLowerCase().indexOf(q) >= 0;
     });
-    /* 分类筛选：一级是大类名（数据里的 x.cat），二级在它之上再收窄 ——
-       服装按条目 ids 里有没有这个「大类id:子类id」，作品直接按 tag 命中 */
-    if (st.ipAlt) {
-        hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.ipAlt);
+    /* 分类筛选：大类按数据里的 x.cat 比，子类按服装条目 ids 里的「大类id:子类id」比 */
+    if (st.cat) {
+        hit = hit.filter((x) => String((x && x.cat) || '').trim() === st.cat);
     }
-    if (st.ipSub) {
-        if (view === 'outfit') {
-            hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.indexOf(st.ipSub) >= 0);
-        } else {
-            hit = hit.filter((x) => String(x.tag || '') === st.ipSub);
-        }
+    if (st.sub && view === 'outfit') {
+        hit = hit.filter((x) => Array.isArray(x.ids) && x.ids.indexOf(st.sub) >= 0);
     }
-    libSetText(tag, 'Count', (q || st.ipAlt || st.ipSub) ? (hit.length + ' / ' + src.length) : String(hit.length));
+    libSetText(tag, 'Count', (q || st.cat || st.sub) ? (hit.length + ' / ' + src.length) : String(hit.length));
     libSetText(tag, 'Meta', (view === 'work')
         ? ('资料库共 ' + RANOBE_WORK_LIST.length + ' 个作品' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : ''))
         : ('资料库共 ' + RANOBE_OUTFITS.length + ' 套服装' + (RANOBE_META_VER ? (' · ' + RANOBE_META_VER) : '')));
@@ -8877,8 +8897,8 @@ async function renderLibAlt(tag, view) {
     if (!src.length) {
         listBox.innerHTML = '<div class="dna-empty">还没下载资料库目录：点「分类操作 → 重载内置库」，'
             + '会从远程资料库按清单下载（带进度条）。</div>';
-        /* 目录空的时候二级下拉也收起来，别留一个空的在那儿 */
-        try { renderLibSubSelect(tag, view, src, st); } catch (e) { /* 忽略 */ }
+        /* 目录空的时候分类栏也收起来，别留一排 0 在那儿 */
+        try { renderLibCatBar(tag, view, src, st); renderLibSubBar(tag, view, src, st); } catch (e) { /* 忽略 */ }
         if (pagerBox) pagerBox.innerHTML = '';
         renderLibCrumb(tag);
         return;
@@ -8942,6 +8962,12 @@ async function renderLib(tag) {
         await renderLibAlt(tag, libViewOf(scope));
         return;
     }
+    /* 回到分类视图：把分类栏收起来，把「作品筛选」下拉放出来 */
+    try {
+        const cb = libEl(tag, 'CatBar'); if (cb) cb.classList.add('is-off');
+        const sb = libEl(tag, 'SubBar'); if (sb) sb.classList.add('is-off');
+        const ipS = libEl(tag, 'Ip'); if (ipS) ipS.style.display = '';
+    } catch (e) { /* 忽略 */ }
     const listBox = libEl(tag, 'List');
     const pagerBox = libEl(tag, 'Pager');   /* 翻页条放在滚动列表外面，不用滚到底才看得到 */
     if (listBox && !LIB_CACHE[scope].length) listBox.innerHTML = '<div class="dna-empty">读取中…</div>';
@@ -10358,10 +10384,10 @@ function libPanelHtml(tag, cfg) {
             : '')
         + '</div>'
         /* 分类翻页条：放在筛选区外面、单独占一整行，不和「分类」那行的下拉 / 分类操作按钮挤在一起 */
-        /* 第二级分类（服装的子类 / 作品视图里的具体作品），只有一级选了带下级的分类才显示 */
-        + (C.ipFilter ? ('<div class="st-chatu8-field" ' + d('IpSubWrap') + ' style="display:none">'
-            + '<label ' + d('IpSubLabel') + '>二级分类</label>'
-            + '<select class="st-chatu8-select" ' + d('IpSub') + '></select></div>') : '')
+        /* 作品 / 服装视图的分类栏：4 列大类按钮 + 子类胶囊（参考同人图鉴的交互，
+           不再用下拉 —— 下拉在手机上点开就是几万项，还容易被重绘顶掉） */
+        + (C.ipFilter ? ('<div class="dna-catbar is-off" ' + d('CatBar') + '></div>'
+            + '<div class="dna-subbar is-off" ' + d('SubBar') + '></div>') : '')
         + (C.ipFilter ? ('<div class="dna-pager-box" ' + d('IpPager') + '></div>') : '')
         + '<div class="dna-actions">'
         + '<button class="st-chatu8-btn" ' + d('SelAll') + '>全选搜索结果</button>'
@@ -11124,7 +11150,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.4.21</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.5.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13357,7 +13383,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.4.21';
+const DNA_VERSION = '3.5.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13869,6 +13895,38 @@ function bindPanel() {
                 ? '内置库来源：我导入的那份（点「重载内置库」生效）'
                 : '内置库来源：远程资料库（点「重载内置库」生效）');
         });
+        /* 分类栏（作品 / 服装视图）：4 列大类 + 子类胶囊，点一下就筛。
+           容器本身不重建，所以在这里委托一次就行，不用每次渲染重绑。 */
+        const onLibCatClick = (e) => {
+            const b = e.target && e.target.closest ? e.target.closest('[data-libcat]') : null;
+            if (!b) return;
+            e.preventDefault();
+            const st2 = libState(libScopeOf(tag));
+            const k = String(b.getAttribute('data-libcat') || '');
+            if (st2.cat === k) return;
+            st2.cat = k;
+            st2.sub = '';       /* 换了大类，子类选择作废 */
+            st2.page = 1;
+            saveSettings(true);
+            libRepaint(tag).catch(() => { /* 忽略 */ });
+        };
+        const onLibSubClick = (e) => {
+            const b = e.target && e.target.closest ? e.target.closest('[data-libsub]') : null;
+            if (!b) return;
+            e.preventDefault();
+            const st2 = libState(libScopeOf(tag));
+            const k = String(b.getAttribute('data-libsub') || '');
+            if (st2.sub === k) return;
+            st2.sub = k;
+            st2.page = 1;
+            saveSettings(true);
+            libRepaint(tag).catch(() => { /* 忽略 */ });
+        };
+        ['CatBar', 'SubBar'].forEach((nm) => {
+            const box = tab.querySelector('[data-dna="' + tag + nm + '"]');
+            if (!box) return;
+            box.addEventListener('click', nm === 'CatBar' ? onLibCatClick : onLibSubClick);
+        });
         /* 三个栏位：分类 / 作品 / 服装。
            两个页签（ranobe / ranobewb）各有一套按钮，所以按后缀选、并按按钮自己的
            前缀决定改哪个 scope —— 以前写死 'ranobe'，另一页点了改的是别处的状态。 */
@@ -13924,48 +13982,15 @@ function bindPanel() {
                     if (o) v = String(o.value == null ? '' : o.value);
                 } catch (err) { /* 忽略 */ }
             }
-            /* 作品 / 服装视图筛的是「分类名」，分类视图筛的是「作品 tag」，各存各的 */
-            /* 以这个下拉自己的标记为准：alt 视图写 ipAlt（分类名），分类视图写 ip（作品 tag）。
-               以前靠 libViewOf 推断，两个视图来回切时容易判错，把分类名写进 ip，列表就直接空了 */
-            let pick = String((sel && sel.getAttribute && sel.getAttribute('data-pick')) || '');
-            /* 万一属性没写上（元素刚重建），按当前视图兜底，别把分类名当成作品 tag 写进 ip */
-            if (!pick) {
-                try { const vw = libViewOf(libScopeOf(tag)); if (vw === 'work' || vw === 'outfit') pick = vw; } catch (err) { /* 忽略 */ }
-            }
-            const inAlt = (pick === 'work' || pick === 'outfit');
-            if (inAlt) {
-                /* 换了大类，旧的二级选择就不作数了 */
-                if (st2.ipAlt !== v) st2.ipSub = '';
-                st2.ipAlt = v;
-            } else st2.ip = v;
+            /* 这个下拉现在只服务「分类」视图（筛作品 tag）；作品 / 服装视图用分类栏按钮 */
+            st2.ip = v;
             st2.page = 1;
             saveSettings(true);
-            /* 选完给一句回执：下拉本身在个别 WebView 上会不跟着走，这行字保证看得见到底筛了什么 */
-            /* 空值 = 不筛，别拿 ipLabel('') 那句「未标注作品」当回执，看着像选了空分类 */
-            toast(inAlt ? ('分类：' + (v || '全部分类'))
-                : ('作品：' + (v ? ipLabel(v, libScopeOf(tag)) : '全部作品')));
+            toast('作品：' + (v ? ipLabel(v, libScopeOf(tag)) : '全部作品'));
             libRepaint(tag).catch(() => { /* 忽略 */ });
         };
         one('Ip', 'change', onIpPick);
         one('Ip', 'input', onIpPick);
-        /* 二级下拉：服装选子类、作品选具体作品，都只改 ipSub，不动一级 */
-        const onIpSubPick = (e) => {
-            const st3 = libState(libScopeOf(tag));
-            const sel3 = libEl(tag, 'IpSub');
-            let v3 = String((e && e.target && e.target.value) || '');
-            try {
-                const at3 = (sel3 && typeof sel3.selectedIndex === 'number') ? sel3.selectedIndex : -1;
-                const o3 = (at3 >= 0 && sel3.options) ? sel3.options[at3] : null;
-                if (o3) v3 = String(o3.value == null ? '' : o3.value);
-            } catch (err) { /* 忽略 */ }
-            if (st3.ipSub === v3) return;
-            st3.ipSub = v3;
-            st3.page = 1;
-            saveSettings(true);
-            libRepaint(tag).catch(() => { /* 忽略 */ });
-        };
-        one('IpSub', 'change', onIpSubPick);
-        one('IpSub', 'input', onIpSubPick);
         /* 作品内分组：点一个组就只留这个组里的角色 */
         one('Groups', 'click', (e) => {
             const b = (e.target && e.target.closest) ? e.target.closest('[data-ipgroup]') : null;
@@ -13986,7 +14011,8 @@ function bindPanel() {
             const what = b.getAttribute('data-crumb');
             const st2 = libState(libScopeOf(tag));
             if (what === 'cats') {
-                st2.ipAlt = '';
+                st2.cat = '';
+                st2.sub = '';
                 st2.page = 1;
             } else if (what === 'works') {
                 st2.view = (st2.cameFrom === 'outfit') ? 'outfit' : 'work';
@@ -15991,7 +16017,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.4.21 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.5.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16189,44 +16215,12 @@ function startClickTriggerWatcher() {
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
     {
-        version: '3.4.21',
+        version: '3.5.0',
         date: '2026-12-11',
         changes: [
-            '修复：切到作品 / 服装后页签不高亮，看着像绑定丢了、再点一下又退回分类',
-            '修复：同人世界书那一页的「作品 / 服装」按钮没绑上事件，点了没反应'
-        ]
-    },
-    {
-        version: '3.4.20',
-        date: '2026-12-11',
-        changes: [
-            '修复：选完分类还是显示全部、要切一下视图才生效（目录为空时把已选分类清掉了）',
-            '修复：大分类下的子分类计数全是 0（子类 id 前缀重复拼了一次）'
-        ]
-    },
-    {
-        version: '3.4.19',
-        date: '2026-12-11',
-        changes: [
-            '重做：服装区分类改成两级下拉 —— 先选大类（8 个），再选子类（水手服 / 原神 …）',
-            '重做：作品区分类同样两级 —— 先选大类（23 个），再选具体作品',
-            '修复：服装子类以前一条都匹配不上（拿子类 id 去比「大类id:子类id」，永远对不上）'
-        ]
-    },
-    {
-        version: '3.4.18',
-        date: '2026-12-11',
-        changes: [
-            '新增：服装分类按「大类 → 小类」两级展示，选大类就能看这一大类下所有小类的服装',
-            '修复：选了大类会被当成无效分类清掉，表现为什么分类都切不过去',
-            '修复：选「全部分类」时提示显示成「作品：未标注作品」'
-        ]
-    },
-    {
-        version: '3.4.17',
-        date: '2026-12-11',
-        changes: [
-            '修复：连续切换同人资料库的分类时，「作品：xxx」提示会叠成一摞，现在只留最新一条'
+            '重构：作品 / 服装的分类换成按钮式（4 列大类网格 + 子类胶囊），原来的下拉分类整套删掉',
+            '优化：子类计数按所在大类内统计，不会再出现比大类总数还多的数',
+            '修复：目录还没载入时不再把已选分类清空'
         ]
     },
     {
@@ -16629,7 +16623,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.4.21';
+window.__ST_CHATU8_DNA_VERSION__ = '3.5.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

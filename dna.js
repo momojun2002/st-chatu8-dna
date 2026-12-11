@@ -3834,6 +3834,7 @@ function showDnaNotice(force) {
         + '<button type="button" class="dna-notice-action dna-notice-action-main" data-notice-audit>'
         + '<i class="fa-solid fa-clipboard-check"></i> 检查我的预设</button>'
         + '<div class="dna-notice-audit-box" data-notice-audit-box style="display:none"></div>'
+        + '<p class="dna-notice-thanks">从前佬的恩情还不完呐。</p>'
         + '</div>'
         + '<div class="dna-notice-sep"></div>'
         + '<p class="dna-notice-lead">谢谢你一路用到现在。</p>'
@@ -4351,6 +4352,13 @@ const LIB_NOTICE_CSS = String.raw`
 .dna-audit-sum{margin:10px 0 0;font-size:.84rem;font-weight:600}
 .dna-audit-sum-ok{color:#7ecb86}
 .dna-audit-ref{margin:6px 0 0;font-size:.74rem;opacity:.6;word-break:break-word}
+/* 置顶段收尾的致谢句：小一号、略淡，不抢业务内容的注意力 */
+.dna-notice-thanks{
+    margin:11px 0 0;
+    font-size:.82rem;
+    opacity:.78;
+    text-align:right
+}
 `;
 const LIB_NOTICEBTN_CSS = String.raw`
 /* 公告条：单独一整行，压在「档案库」标题（漠漠君那行）上面 */
@@ -10611,7 +10619,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.7</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.8</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12895,7 +12903,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.7';
+const DNA_VERSION = '3.7.8';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15358,7 +15366,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15555,6 +15563,7 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.7.8', date: '2026-12-12', changes: ['优化：公告置顶段收尾补上对数据来源的致谢。'] },
     { version: '3.7.7', date: '2026-12-12', changes: ['新增：公告置顶「检查我的预设」，逐套核对上下文预设是否等于插件自带那份，并可一键更新内置。', '优化：公告里说清「装了新插件 ≠ 预设自动变新」，避免用旧预设却以为已经生效。'] },
     { version: '3.7.6', date: '2026-12-11', changes: ['修复：同一次回复只要出现档案截断，整份回复不收录并提示截断。'] },
     { version: '3.7.5', date: '2026-12-11', changes: ['更新：三份内置预设改为每份角色档案一对 <dna> 标签，解析时逐档校验。'] },
@@ -16027,7 +16036,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.7';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.8';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

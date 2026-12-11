@@ -4205,6 +4205,14 @@ dialog.dna-modal-mask::backdrop {
 .dna-audit-sum-ok{color:#7ecb86}
 .dna-audit-ref{margin:6px 0 0;font-size:.74rem;opacity:.6;word-break:break-word}
 
+/* 置顶段收尾的致谢句：小一号、略淡，不抢业务内容的注意力 */
+.dna-notice-thanks{
+    margin:11px 0 0;
+    font-size:.82rem;
+    opacity:.78;
+    text-align:right
+}
+
 /* 公告底部按钮：用自己的类，不吃本体 st-chatu8-edit-button（独立版没有那份样式，会变成白块） */
 #st-chatu8-tab-dna .dna-notice-foot,
 .dna-notice-foot{

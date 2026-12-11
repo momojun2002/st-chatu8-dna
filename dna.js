@@ -1684,7 +1684,7 @@ const FIELD_RULES = [
     "旧档案缺这两串时，按现有核心DNA、服装DNA一次性拼装补齐后锁定。"
 ];
 
-function batchPrompt(text, pack) {
+function batchPrompt(text, pack, framed = false) {
     const origins = (pack && pack.origins) || [];
     const olds = (pack && pack.olds) || [];
     const lines = [];
@@ -1695,8 +1695,8 @@ function batchPrompt(text, pack) {
     lines.push('· 没有名字的泛称不要收录：士兵、守卫、侍女、人群、路人甲、众人、老板、酒保、摊贩之类。');
     lines.push('· 只是被顺口提一句、并没有真正出场的人物不要收录。');
     lines.push('');
-    lines.push('【输出格式】只输出 JSON 数组本身，不要 markdown 代码块，不要任何解释：');
-    lines.push(tplFormat());
+    lines.push(framed ? '【输出格式】每个角色独占一对小写 <dna> 和 </dna>，内为一个合法 JSON 对象。无角色则外层容器留空；容器后按要求输出闭合的 <disclaimer> 标记。' : '【输出格式】只输出 JSON 数组本身，不要 markdown 代码块，不要任何解释：');
+    lines.push(framed ? framedTplFormat() : tplFormat());
     lines.push('');
     lines.push(...tplRuleLines());
     if (origins.length) {
@@ -1938,6 +1938,11 @@ function tplRules() {
 
 function tplRuleLines() {
     return tplRules().split('\n');
+}
+
+function framedTplFormat() {
+    const blocks = JSON.parse(tplFormat()).map((record) => '<dna>' + JSON.stringify(record) + '</dna>');
+    return '<dna_archives>\n' + blocks.join('\n') + '\n</dna_archives>';
 }
 
 function tplFormat() {
@@ -2204,6 +2209,42 @@ function insertWorldBookAfterBody(content, token, body, wb) {
     return out + rest;
 }
 
+/* 磁盘固定首尾是参考原件；仅标识匹配的档案预设使用本地传输合同。
+   元数据跟着这一次请求，不靠消息里的字符串判断，正文也不能伪造开关。 */
+const archiveTransports = new WeakMap();
+function archiveProtocolEntry(en, tx) {
+    switch (en.id) {
+        case 'entry_ide_config_center': return '';
+        case 'entry_ide_forced_tool_switch':
+            tx.force = /^\s*mode\s*=\s*"FORCED_SPECIFIC_TOOL"\s*$/m.test(en.content); return '';
+        case 'entry_ide_policy_spec': return '仅按本次档案规则和输入资料生成角色档案 JSON，不生成插图、绘图标签或续写。';
+        case 'ate-toolcall-guide-sys': tx.tool = true; return '';
+        case 'ate-toolcall-guide-req': tx.tool = true; return '';
+        case 'ate-toolcall-guide-ack': tx.tool = true; return '';
+        case 'ate-toolcall-guide-act': tx.tool = true; return '';
+        case 'ate-toolcall-guide-tool-desc': tx.tool = true; tx.desc = '提交本次角色档案结果，不执行命令。'; return '';
+        case 'ate-toolcall-guide-field-desc': tx.tool = true; tx.field = tx.framed ? '完整档案输出，每个角色独占 <dna>{一个 JSON 对象}</dna>，保留外层容器和末尾标记。' : '完整档案输出（包括闭合的档案 JSON 容器，以及预设要求的末尾标记）。'; return '';
+        case 'ate-toolcall-guide-tool-return': tx.tool = true; tx.tail = true; return '';
+        default: return en.content;
+    }
+}
+
+function archiveToolPlan(messages, tx) {
+    if (!tx.tool && !tx.force) return { messages };
+    const toolName = makeToolName();
+    const toolFields = [{ name: 'buffer_content', description: tx.field || '完整档案结果' }];
+    const tools = [buildToolSchema(toolName, { desc: tx.desc || '提交角色档案', fields: toolFields })];
+    const out = messages.slice();
+    if (tx.tail) {
+        /* 仅在请求中构造配对的历史回执；没有函数执行或二次网络回调。 */
+        const id = 'call_' + randToken(16);
+        out.push({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: toolName, arguments: JSON.stringify({ buffer_content: '档案输入就绪' }) } }] },
+            { role: 'tool', name: toolName, tool_call_id: id, content: JSON.stringify({ status: 'READY', payload_tag: tx.payload }) });
+    }
+    out.push({ role: 'user', content: '请使用 ' + toolName + ' 的 buffer_content 提交完整档案结果。' });
+    return { messages: out, toolName, toolFields, tools, toolChoice: tx.force ? { type: 'function', function: { name: toolName } } : 'auto' };
+}
+
 /* 把预设条目组装成 messages */
 function assemblePresetMessages(text, pack, scope) {
     const list = presetEntries(undefined, scope);
@@ -2228,6 +2269,14 @@ function assemblePresetMessages(text, pack, scope) {
     const used = new Set();
     const triggerText = String(text || '');
     const varScope = Object.create(null);   // setvar/getvar 跨条目共用
+    const marker = list.find((en) => en && en.id === 'dna_archive_transport_v1_' + (scope || 'lib'));
+    const tx = marker ? {} : null;
+    if (tx) {
+        if (list.some(en => en && en.id === 'dna_archive_framing_v1')) vars['{{输出格式}}'] = framedTplFormat();
+        applyPresetVariables(stripPresetComments(marker.content), varScope);
+        tx.payload = varScope.payload_tag || 'dna_archives';
+        tx.framed = list.some((en) => en && (en.id === 'dna_archive_framing_v1' || en.id === 'dna_archive_framing_v1_' + (scope || 'lib')));
+    }
     const msgs = [];
     for (const en of list) {
         if (!en || en.enabled === false) continue;
@@ -2236,7 +2285,7 @@ function assemblePresetMessages(text, pack, scope) {
             const all = String(en.andTriggerWords || '').split(/[\n,，;；|]+/).map((x) => x.trim()).filter(Boolean);
             if ((any.length && !any.some((w) => triggerText.indexOf(w) >= 0)) || (all.length && !all.every((w) => triggerText.indexOf(w) >= 0))) continue;
         }
-        let c = stripPresetComments(en.content || '');
+        let c = stripPresetComments((tx ? archiveProtocolEntry(en, tx) : en.content) || '');
         if (!c) continue;
         c = applyPresetVariables(c, varScope);
         /* 纯 setvar/注释的条目（比如配置中心）处理完就空了，不用发出去 */
@@ -2294,7 +2343,9 @@ function assemblePresetMessages(text, pack, scope) {
     }
     if (tail.length) msgs.push({ role: 'user', content: tail.join('\n\n') });
     const merged = mergeSameRole(msgs);
-    return presetMergeOf(scope) ? systemFirst(merged) : merged;
+    const result = presetMergeOf(scope) ? systemFirst(merged) : merged;
+    if (tx) archiveTransports.set(result, tx);
+    return result;
 }
 
 /* 统一入口：开了预设就用预设组装，否则用内置 batchPrompt。
@@ -2538,7 +2589,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v3.2.4';
+const BUILTIN_PRESET_VER = 'v3.7.5';
 
 
 /* 装一次内置默认预设。装过就记住（seedPreset），以后就算删掉也不会每次刷新又冒出来 */
@@ -4854,9 +4905,52 @@ function extractProfileList(t) {
     return parseObjects(t);
 }
 
-function parseProfileList(txt) {
+/* 只收外层容器内独立配对的角色块；JSON 字符串里的标签是数据。 */
+function parseFramedProfiles(raw) {
+    const text = String(raw || '');
+    let start = text.indexOf('<dna_archives>'), payloadFrom = 0;
+    const plan = text.indexOf('<director_thinking>');
+    if (plan >= 0 && (start < 0 || plan < start)) {
+        const end = text.indexOf('</director_thinking>', plan);
+        if (end < 0) { lastProfileTruncated = true; return null; }
+        payloadFrom = end + '</director_thinking>'.length;
+        start = text.indexOf('<dna_archives>', payloadFrom);
+    }
+    if (start < 0) {
+        lastProfileTruncated = !text.includes('</dna_archives>', payloadFrom);
+        return null;
+    }
+    const body = start + '<dna_archives>'.length;
+    const tokens = /<\/?(?:dna|dna_archives)\b[^<>]*>|"(?:\\[\s\S]|[^"\\])*"/gi;
+    tokens.lastIndex = body;
+    const list = [];
+    let depth = 0, block = -1, validPair = false, m;
+    while ((m = tokens.exec(text))) {
+        const tag = m[0];
+        if (tag[0] === '"') continue;
+        if (tag === '</dna_archives>') {
+            lastProfileTruncated = depth > 0;
+            if (lastProfileTruncated) return null;
+            return list.length || !text.slice(body, m.index).trim() ? list : null;
+        }
+        if (/^<\/?dna_archives\b/i.test(tag)) break;
+        if (tag[1] !== '/') {
+            if (depth++ === 0) block = tokens.lastIndex;
+            validPair = depth === 1 && tag === '<dna>';
+        } else if (depth > 0 && --depth === 0 && validPair && tag === '</dna>') {
+            const obj = jsonTry(text.slice(block, m.index));
+            const prof = obj && normalizeProfile(obj, obj['姓名']);
+            if (prof && String(prof['姓名'] || '').trim()) list.push(obj);
+        }
+    }
+    lastProfileTruncated = true;
+    return null;
+}
+
+function parseProfileList(txt, prompt) {
     lastProfileTruncated = false;
     jsonRepairFixed = false;
+    if (archiveTransports.get(prompt)?.framed || /<\/?dna\b/i.test(String(txt || ''))) return parseFramedProfiles(txt);
     const t = stripFence(txt);
     /* 硬标准：结束标签都没有，说明 AI 话没说完 —— 不用尝试解析，直接判截断。
        注意先在「原文」上找一次：stripFence 只要发现代码块就只留块内内容，
@@ -5398,7 +5492,7 @@ function renderStProxyBtns() {
 async function callOpenAI(prompt, api, signal, replyMax, onDelta, scope) {
     const useProxy = stProxyOn(scope);
     const url = useProxy ? '/api/backends/chat-completions/generate' : openAiEndpoint(api.url, '/chat/completions');
-    const plan = applyBreakthrough({}, normalizeMessages(prompt));
+    const plan = planPresetRequest(prompt);
     /* 真要挂 tools 时正文在 tool_calls 里、而且不能流式，整段生成完才有内容；
        这段时间回复框空着像卡死，先写一条「正在处理」提示（不挂 tools 就完全不显示）。 */
     if (plan && Array.isArray(plan.tools) && plan.tools.length) markToolWait(scope);
@@ -5928,7 +6022,7 @@ async function callVertex(prompt, api, signal, replyMax, onDelta, scope) {
     const V = vertexTool();
     const cred = api.vertexCredentials;
     if (!cred || !cred.client_email) throw new Error('这份配置还没导入 GCP 服务账号凭据');
-    const plan = applyBreakthrough({}, normalizeMessages(prompt));
+    const plan = planPresetRequest(prompt);
     if (plan && Array.isArray(plan.tools) && plan.tools.length) markToolWait(scope);
     const body = {
         model: api.model,
@@ -5942,10 +6036,14 @@ async function callVertex(prompt, api, signal, replyMax, onDelta, scope) {
     if (wantStream) body.stream = true;
     const token = await V.getToken(cred, !!api.bypassProxy);
     const url = V.buildEndpoint(api.vertexLocation, cred.project_id, api.model, wantStream);
+    const wireBody = V.convertRequest(body);
+    if (archiveTransports.get(prompt)?.force && plan.tools) {
+        wireBody.toolConfig = { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: [plan.toolName] } };
+    }
     const res = await fetch(url, {
         method: 'POST',
         headers: vertexHeaders(api, token),
-        body: JSON.stringify(V.convertRequest(body)),
+        body: JSON.stringify(wireBody),
         signal
     });
     if (!res.ok) {
@@ -6156,6 +6254,9 @@ async function callAI(prompt, scope, replyMax, onDelta) {
     if (api.format !== 'vertex' && !api.url) throw new Error('智绘姬 LLM 页签里还没填 API 地址');
     if (!api.model) throw new Error('智绘姬 LLM 页签里还没选模型');
     const signal = abortSignal();
+    if (archiveTransports.get(prompt)?.force && (api.format === 'anthropic' || api.format === 'gemini')) {
+        throw new Error('此原生渠道仅支持文本档案请求，不能强制指定工具。请关闭预设强制工具开关，或选择 OpenAI 兼容 / Vertex 渠道。');
+    }
     if (api.format === 'vertex') return callVertex(prompt, api, signal, replyMax, onDelta, scope);
     if (api.format === 'anthropic') return callAnthropic(prompt, api, signal, replyMax);
     if (api.format === 'gemini') return callGemini(prompt, api, signal, replyMax);
@@ -6181,7 +6282,9 @@ function withPayloadCloseRule(prompt) {
         const rule = payloadCloseRuleText();
         if (Array.isArray(prompt)) {
             /* 补在最后一条，比塞进开头更能压住长输出的收尾 */
-            return prompt.concat([{ role: 'system', content: rule }]);
+            const result = prompt.concat([{ role: 'system', content: rule }]);
+            if (archiveTransports.has(prompt)) archiveTransports.set(result, archiveTransports.get(prompt));
+            return result;
         }
         return String(prompt == null ? '' : prompt) + '\n\n' + rule;
     } catch (e) { return prompt; }
@@ -6491,6 +6594,12 @@ function extractPresetToolCallGuide(messages) {
     return { handled: true, messages: outMessages, toolName, tools: [schema], toolChoice: 'auto', fields: [{ name: 'display_stream', wrapTag: '' }] };
 }
 
+function planPresetRequest(prompt) {
+    const messages = normalizeMessages(prompt);
+    const tx = archiveTransports.get(prompt);
+    return tx ? archiveToolPlan(messages, tx) : applyBreakthrough({}, messages);
+}
+
 /* 请求体里加上工具和末尾消息；预设内嵌 ToolCall 引导优先，
    否则按档案库「工具与末尾消息」卡片的开关处理。 */
 function applyBreakthrough(body, messages) {
@@ -6545,7 +6654,7 @@ function applyBreakthrough(body, messages) {
 
 /* 测试工具里展示「真正发出去的东西」：messages + tool 定义 */
 function previewPayload(prompt) {
-    const plan = applyBreakthrough({}, normalizeMessages(prompt));
+    const plan = planPresetRequest(prompt);
     const lines = [];
     lines.push('===== messages（共 ' + plan.messages.length + ' 条）=====');
     plan.messages.forEach((m, i) => {
@@ -8042,7 +8151,7 @@ async function runScan(opts) {
                 prompt,
                 buildRecordPrompt(clipText(bag.text, 400), { origins, olds, wb }),
                 undefined,
-                usePreset ? batchPrompt(bag.text, { origins, olds, wb }) : undefined,
+                usePreset ? batchPrompt(bag.text, { origins, olds, wb }, !!archiveTransports.get(prompt)?.framed) : undefined,
                 S.replyMaxTokens,
                 libDeltaCb()
             );
@@ -8051,7 +8160,7 @@ async function runScan(opts) {
             liveEnd('lib', '', (e && e.message) || e);
             throw e;
         }
-        const list = parseProfileList(raw);
+        const list = parseProfileList(raw, prompt);
         if (lastProfileTruncated) {
             /* 截断：整份不收录，同时要在屏幕上方给一条醒目的横幅，
                否则日志里的警告很容易被忽略，看起来就像"什么都没发生"。 */
@@ -9000,7 +9109,7 @@ async function onLibDna(tag) {
                 g.prompt,
                 buildRecordPrompt(clipText(g.text, 400), { origins: g.origins, olds: g.olds }, 'ranobe'),
                 'ranobe',
-                usePreset ? batchPrompt(g.text, { origins: g.origins, olds: g.olds }) : undefined,
+                usePreset ? batchPrompt(g.text, { origins: g.origins, olds: g.olds }, !!archiveTransports.get(g.prompt)?.framed) : undefined,
                 S.replyMaxTokens,
                 (full) => liveDelta('ranobe', full)
             );
@@ -9009,7 +9118,7 @@ async function onLibDna(tag) {
             liveEnd('ranobe', '', (e && e.message) || e);
             throw e;
         }
-        const list = parseProfileList(raw);
+        const list = parseProfileList(raw, g.prompt);
         if (lastProfileTruncated) {
             appendAiReplyMeta('ranobe', '被截断，本轮不收录');
             dnaBanner('建档失败，此次记录被截断', 'err', 4200);
@@ -10285,7 +10394,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.3</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.6</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -11039,7 +11148,7 @@ async function onGenDna(mode) {
     setBusy(true, '生成中…');
     dnaBanner('DNA建档中', 'run');
     let created = 0, updated = 0, skipped = 0, locked = 0, failed = 0;
-    let firstName = '';
+    let firstName = '', hadTruncation = false;
     try {
         const api = resolveApi('gen');
         const usePreset = presetEnabledOf('gen') && presetEntries(undefined, 'gen').length > 0;
@@ -11062,7 +11171,7 @@ async function onGenDna(mode) {
                     g.prompt,
                     buildRecordPrompt(clipText(g.text, 400), { origins: g.origins, olds: g.olds }, 'gen'),
                     'gen',
-                    usePreset ? batchPrompt(g.text, { origins: g.origins, olds: g.olds }) : undefined,
+                    usePreset ? batchPrompt(g.text, { origins: g.origins, olds: g.olds }, !!archiveTransports.get(g.prompt)?.framed) : undefined,
                     S.replyMaxTokens,
                     (full) => liveDelta('gen', full)
                 );
@@ -11071,7 +11180,8 @@ async function onGenDna(mode) {
                 liveEnd('gen', '', (e && e.message) || e);
                 throw e;
             }
-            const list = parseProfileList(raw);
+            const list = parseProfileList(raw, g.prompt);
+            if (lastProfileTruncated) hadTruncation = true;
             if (lastProfileTruncated) {
                 appendAiReplyMeta('gen', '被截断，本轮不收录');
                 dnaBanner('建档失败，此次记录被截断', 'err', 4200);
@@ -11117,7 +11227,7 @@ async function onGenDna(mode) {
         toast('生成完成：新建 ' + created + ' / 更新 ' + updated + (locked ? (' / 锁定跳过 ' + locked) : ''));
         renderList();
         if (created + updated > 0 && firstName) { selected = firstName; renderList(); }
-        if (created + updated > 0) dnaBanner('建档成功', 'ok', 2600);
+        if (created + updated > 0) dnaBanner(hadTruncation ? '出现截断：该批回复未收录' : '建档成功', hadTruncation ? 'err' : 'ok', 2600);
     } catch (e) {
         const msg = e && e.message ? e.message : String(e);
         if (/已手动中断/.test(msg)) {
@@ -12568,7 +12678,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.3';
+const DNA_VERSION = '3.7.6';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15031,7 +15141,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.3 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15228,6 +15338,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.7.6', date: '2026-12-11', changes: ['修复：同一次回复只要出现档案截断，整份回复不收录并提示截断。'] },
+    { version: '3.7.5', date: '2026-12-11', changes: ['更新：三份内置预设改为每份角色档案一对 <dna> 标签，解析时逐档校验。'] },
+    { version: '3.7.4', date: '2026-12-11', changes: ['更新：三份内置上下文预设改用新版昆仑 IDE 结构；原样保留开头三项和末尾七项，档案请求继续使用角色 JSON 契约。'] },
     {
         version: '3.7.3',
         date: '2026-12-11',
@@ -15696,7 +15809,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.3';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.6';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

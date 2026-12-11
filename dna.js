@@ -3694,9 +3694,148 @@ function maybeShowDnaNotice() {
     return true;
 }
 
+/* ---------------- 公告里的「我的预设是不是最新」自检 ----------------
+   背景：内置预设要不要重装，只看 BUILTIN_PRESET_VER 跟存档里的 seed 版本对不对得上
+   （见 ensureDefaultPreset）。这两个数在界面上从来不显示，所以光在公告里写
+   「请确认你的上下文预设是最新版」，用户压根没地方确认。这里就地算给他看。
+
+   判定只看两件事：内容指纹是否等于插件自带那份 + 存档里的刷新标记是否等于 BUILTIN_PRESET_VER。
+   指纹不同时分三种情况，因为它们该给的建议完全不同：
+     - 这份不是插件装的（用户自己导入的同名预设）→ 插件本来就不该动它
+     - 刷新标记落后 → 是插件更新过、用户库里还是旧的 → 建议刷新
+     - 标记一样却不一样 → 用户在这份内置预设上自己改过 → 刷新会覆盖，得先说清楚 */
+const DNA_PRESET_TARGETS = [
+    { scope: 'lib', name: DEFAULT_PRESET_NAME, file: DEFAULT_PRESET_FILE, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
+    { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME, file: DEFAULT_GEN_PRESET_FILE, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
+    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME, file: DEFAULT_RANOBE_PRESET_FILE, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' }
+];
+
+/* FNV-1a 32bit：只为判断「跟插件自带那份一不一样」，不是密码学用途 */
+function dnaPresetFingerprint(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    let s = '';
+    for (const e of list) {
+        if (e && typeof e === 'object') {
+            s += [e.id, e.name, e.role, e.enabled === false ? 0 : 1, e.triggerMode,
+                String(e.triggerWords || ''), String(e.andTriggerWords || ''), e.content].join('\u0001');
+        } else {
+            s += String(e);
+        }
+        s += '\u0002';
+    }
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        /* h *= 16777619，用移位代替乘法，避免超 32bit 丢精度 */
+        h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return h.toString(36);
+}
+
+async function auditMyPresets() {
+    const rows = [];
+    for (const t of DNA_PRESET_TARGETS) {
+        const mine = presetBag(t.scope)[t.name];
+        const row = {
+            scope: t.scope,
+            label: presetScopeLabel(t.scope),
+            name: t.name,
+            has: !!mine,
+            mineCount: mine && Array.isArray(mine.entries) ? mine.entries.length : 0,
+            source: mine ? String(mine.source || '') : '',
+            seedVer: mine ? String(S[t.seedVer] || '') : '',
+            active: String(activePresetName(t.scope) || ''),
+            refCount: 0,
+            state: '',
+            note: ''
+        };
+        /* 读插件自带那份（打包在 presets/ 里，跟 ensureDefaultPreset 同一个取法） */
+        let ref = null;
+        try {
+            const url = new URL(t.file, import.meta.url).toString();
+            const res = await fetch(url, { cache: 'no-cache' });
+            if (!res.ok) row.note = '读取自带预设失败 HTTP ' + res.status;
+            else {
+                const found = pickPresetsFromFile(await res.json());
+                ref = found && Array.isArray(found[t.name]) ? found[t.name] : null;
+                if (!ref) row.note = '自带预设文件里找不到「' + t.name + '」';
+            }
+        } catch (e) {
+            row.note = (e && e.message) ? e.message : String(e);
+        }
+        if (!row.has) {
+            row.state = 'miss';
+        } else if (!ref) {
+            /* 读不到自带那份时退化成只比刷新标记，别硬说用户是旧的 */
+            row.state = row.seedVer === BUILTIN_PRESET_VER ? 'unknown' : 'stale';
+        } else {
+            row.refCount = ref.length;
+            const same = dnaPresetFingerprint(ref) === dnaPresetFingerprint(mine.entries);
+            if (same) row.state = 'ok';
+            else if (row.source && row.source !== '内置默认预设') row.state = 'foreign';
+            else if (row.seedVer !== BUILTIN_PRESET_VER) row.state = 'stale';
+            else row.state = 'edited';
+        }
+        rows.push(row);
+    }
+    return rows;
+}
+
+const DNA_AUDIT_HEADLINE = {
+    ok: ['✅', '已是最新'],
+    stale: ['⚠️', '落后一版'],
+    edited: ['✋', '被你改过'],
+    foreign: ['📥', '你自己导入的'],
+    miss: ['❌', '没装这一份'],
+    unknown: ['❓', '无法核对']
+};
+
+function dnaAuditRowHtml(r) {
+    const hd = DNA_AUDIT_HEADLINE[r.state] || ['•', r.state];
+    let detail = '';
+    if (r.state === 'ok') detail = r.mineCount + ' 条，跟插件自带那份一模一样';
+    else if (r.state === 'stale') detail = '自带已是 ' + BUILTIN_PRESET_VER + '，你库里这份不是最新的'
+        + (r.seedVer ? '（标记 ' + r.seedVer + '）' : '（没记刷新标记）')
+        + (r.refCount ? '，自带 ' + r.refCount + ' 条 / 你 ' + r.mineCount + ' 条' : '');
+    else if (r.state === 'edited') detail = '内容跟自带的不一样（你 ' + r.mineCount + ' 条 / 自带 ' + r.refCount + ' 条）——刷新会把你的改动覆盖掉';
+    else if (r.state === 'foreign') detail = '来源记的是「' + (r.source || '未知') + '」，插件不会自动动它';
+    else if (r.state === 'miss') detail = '列表里找不到「' + r.name + '」';
+    else if (r.note) detail = r.note;
+    const canFix = r.state !== 'ok' && r.state !== 'foreign';
+    return '<div class="dna-audit-row dna-audit-' + r.state + '">'
+        + '<span class="dna-audit-mark">' + hd[0] + '</span>'
+        + '<span class="dna-audit-main">'
+        + '<b>' + r.label + '</b> · ' + hd[1]
+        + '<span class="dna-audit-detail">' + esc(detail) + '</span>'
+        + (r.active && r.active !== r.name ? '<span class="dna-audit-detail">当前选中的是「' + esc(r.active) + '」，不是这份内置预设</span>' : '')
+        + '</span>'
+        + (canFix ? '<button type="button" class="dna-audit-fix" data-notice-fix="' + r.scope + '">更新内置</button>' : '')
+        + '</div>';
+}
+
+function dnaAuditSummaryHtml(rows) {
+    const bad = rows.filter((x) => x.state !== 'ok');
+    if (!bad.length) {
+        return '<p class="dna-audit-sum dna-audit-sum-ok">三套内置上下文预设都是最新版，可以放心用。</p>';
+    }
+    return '<p class="dna-audit-sum">有 ' + bad.length + ' 套需要处理。逐条点右边的「更新内置」即可，'
+        + '自己导入 / 新建的预设不会被动到。</p>';
+}
+
 function showDnaNotice(force) {
     if (!force && dnaNoticeSeen()) return;
     const body = '<div class="dna-notice">'
+        /* 置顶：先办正事，再谈感情 */
+        + '<div class="dna-notice-check">'
+        + '<p class="dna-notice-check-title"><i class="fa-solid fa-circle-exclamation"></i> 先确认一件事：你的上下文预设是不是最新版</p>'
+        + '<p>预设的规则改了才会跟着刷新，<b>不是装了新插件就一定会变</b>；'
+        + '中途你自己改过、或者从别处导入过同名的，也不会被覆盖。'
+        + '用错旧预设的表现通常是：档案字段对不上、标签不闭合、生成的 DNA 缺项。</p>'
+        + '<button type="button" class="dna-notice-action dna-notice-action-main" data-notice-audit>'
+        + '<i class="fa-solid fa-clipboard-check"></i> 检查我的预设</button>'
+        + '<div class="dna-notice-audit-box" data-notice-audit-box style="display:none"></div>'
+        + '</div>'
+        + '<div class="dna-notice-sep"></div>'
         + '<p class="dna-notice-lead">谢谢你一路用到现在。</p>'
         + '<p><b>档案库在插件区开帖了。</b>一直在用的朋友，麻烦去帖子里点个赞、留句话 ——'
         + '帖子沉下去，后面想找这个插件的人就找不到了。</p>'
@@ -3740,6 +3879,37 @@ function showDnaNotice(force) {
         markSeen();
         dnaModalClose();
     });
+    /* 「检查我的预设」：结果就地渲染在公告里。不能另开弹窗 ——
+       dnaModalOpen 会把当前公告关掉，用户点一下就丢公告了。 */
+    const auditBox = mask.querySelector('[data-notice-audit-box]');
+    const auditBtn = mask.querySelector('[data-notice-audit]');
+    const bindAuditFix = () => {
+        if (!auditBox) return;
+        auditBox.querySelectorAll('[data-notice-fix]').forEach((b) => {
+            b.addEventListener('click', () => {
+                const sc = b.getAttribute('data-notice-fix');
+                b.disabled = true;
+                /* onPresetReseed 自带确认框和 toast；无论刷没刷都重跑一遍自检，让结论跟着变 */
+                Promise.resolve(onPresetReseed(sc)).then(() => runAudit()).catch(() => runAudit());
+            });
+        });
+    };
+    const runAudit = () => {
+        if (!auditBox) return;
+        auditBox.style.display = '';
+        auditBox.innerHTML = '<p class="dna-audit-sum"><i class="fa-solid fa-spinner fa-spin"></i> 正在核对三套内置预设…</p>';
+        auditMyPresets().then((rows) => {
+            auditBox.innerHTML = '<div class="dna-audit-list">' + rows.map(dnaAuditRowHtml).join('') + '</div>'
+                + dnaAuditSummaryHtml(rows)
+                + '<p class="dna-audit-ref">对照基准：插件自带 ' + BUILTIN_PRESET_VER
+                + '｜档案库「' + esc(DEFAULT_PRESET_NAME) + '」 · 手动生成「' + esc(DEFAULT_GEN_PRESET_NAME)
+                + '」 · 同人库「' + esc(DEFAULT_RANOBE_PRESET_NAME) + '」</p>';
+            bindAuditFix();
+        }).catch((e) => {
+            auditBox.innerHTML = '<p class="dna-audit-sum">自检失败：' + esc(e && e.message ? e.message : e) + '</p>';
+        });
+    };
+    if (auditBtn) auditBtn.addEventListener('click', runAudit);
 }
 
 function dnaModalOpen(title, bodyHtml) {
@@ -4134,6 +4304,53 @@ const LIB_NOTICE_CSS = String.raw`
 }
 .dna-notice-link:hover{background:rgba(74,144,226,.3)}
 .dna-notice-link i{font-size:.86rem}
+/* 公告置顶段：上下文预设版本自检 */
+.dna-notice-check{
+    border:1px solid rgba(74,144,226,.42);
+    background:rgba(74,144,226,.10);
+    border-radius:10px;
+    padding:12px 13px;
+    margin:0 0 2px
+}
+.dna-notice-check-title{
+    font-weight:700;
+    margin:0 0 6px;
+    color:#5aa2ef
+}
+.dna-notice-check-title i{margin-right:6px}
+.dna-notice-check>p{margin:0 0 9px}
+.dna-notice-check .dna-notice-action{margin-top:2px}
+.dna-notice-audit-box{margin-top:11px}
+.dna-audit-list{display:flex;flex-direction:column;gap:6px}
+.dna-audit-row{
+    display:flex;align-items:flex-start;gap:8px;
+    border:1px solid rgba(128,128,128,.28);
+    border-radius:8px;
+    padding:8px 10px;
+    background:rgba(128,128,128,.08)
+}
+.dna-audit-mark{flex:0 0 auto;font-size:.95rem;line-height:1.45}
+.dna-audit-main{flex:1 1 auto;min-width:0;font-size:.86rem;line-height:1.5}
+.dna-audit-detail{display:block;opacity:.72;font-size:.78rem;margin-top:2px;word-break:break-word}
+.dna-audit-fix{
+    flex:0 0 auto;align-self:center;
+    border:1px solid rgba(74,144,226,.55);
+    background:rgba(74,144,226,.18);
+    color:inherit;
+    border-radius:7px;
+    padding:5px 9px;
+    font-size:.78rem;
+    cursor:pointer
+}
+.dna-audit-fix:hover{background:rgba(74,144,226,.34)}
+.dna-audit-fix:disabled{opacity:.45;cursor:default}
+.dna-audit-ok{border-color:rgba(76,175,80,.5)}
+.dna-audit-stale,.dna-audit-edited{border-color:rgba(233,178,51,.55)}
+.dna-audit-miss{border-color:rgba(224,82,82,.55)}
+.dna-audit-foreign{border-color:rgba(74,144,226,.5)}
+.dna-audit-sum{margin:10px 0 0;font-size:.84rem;font-weight:600}
+.dna-audit-sum-ok{color:#7ecb86}
+.dna-audit-ref{margin:6px 0 0;font-size:.74rem;opacity:.6;word-break:break-word}
 `;
 const LIB_NOTICEBTN_CSS = String.raw`
 /* 公告条：单独一整行，压在「档案库」标题（漠漠君那行）上面 */
@@ -10394,7 +10611,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.6</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.7</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12678,7 +12895,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.6';
+const DNA_VERSION = '3.7.7';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15141,7 +15358,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.6 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.7 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15338,6 +15555,7 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.7.7', date: '2026-12-12', changes: ['新增：公告置顶「检查我的预设」，逐套核对上下文预设是否等于插件自带那份，并可一键更新内置。', '优化：公告里说清「装了新插件 ≠ 预设自动变新」，避免用旧预设却以为已经生效。'] },
     { version: '3.7.6', date: '2026-12-11', changes: ['修复：同一次回复只要出现档案截断，整份回复不收录并提示截断。'] },
     { version: '3.7.5', date: '2026-12-11', changes: ['更新：三份内置预设改为每份角色档案一对 <dna> 标签，解析时逐档校验。'] },
     { version: '3.7.4', date: '2026-12-11', changes: ['更新：三份内置上下文预设改用新版昆仑 IDE 结构；原样保留开头三项和末尾七项，档案请求继续使用角色 JSON 契约。'] },
@@ -15809,7 +16027,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.6';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.7';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

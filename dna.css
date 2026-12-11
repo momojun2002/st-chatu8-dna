@@ -4157,6 +4157,54 @@ dialog.dna-modal-mask::backdrop {
 }
 .dna-notice-tip i{margin-right:5px;font-size:.74rem}
 
+/* 公告置顶段：上下文预设版本自检 */
+.dna-notice-check{
+    border:1px solid rgba(74,144,226,.42);
+    background:rgba(74,144,226,.10);
+    border-radius:10px;
+    padding:12px 13px;
+    margin:0 0 2px
+}
+.dna-notice-check-title{
+    font-weight:700;
+    margin:0 0 6px;
+    color:#5aa2ef
+}
+.dna-notice-check-title i{margin-right:6px}
+.dna-notice-check>p{margin:0 0 9px}
+.dna-notice-check .dna-notice-action{margin-top:2px}
+.dna-notice-audit-box{margin-top:11px}
+.dna-audit-list{display:flex;flex-direction:column;gap:6px}
+.dna-audit-row{
+    display:flex;align-items:flex-start;gap:8px;
+    border:1px solid rgba(128,128,128,.28);
+    border-radius:8px;
+    padding:8px 10px;
+    background:rgba(128,128,128,.08)
+}
+.dna-audit-mark{flex:0 0 auto;font-size:.95rem;line-height:1.45}
+.dna-audit-main{flex:1 1 auto;min-width:0;font-size:.86rem;line-height:1.5}
+.dna-audit-detail{display:block;opacity:.72;font-size:.78rem;margin-top:2px;word-break:break-word}
+.dna-audit-fix{
+    flex:0 0 auto;align-self:center;
+    border:1px solid rgba(74,144,226,.55);
+    background:rgba(74,144,226,.18);
+    color:inherit;
+    border-radius:7px;
+    padding:5px 9px;
+    font-size:.78rem;
+    cursor:pointer
+}
+.dna-audit-fix:hover{background:rgba(74,144,226,.34)}
+.dna-audit-fix:disabled{opacity:.45;cursor:default}
+.dna-audit-ok{border-color:rgba(76,175,80,.5)}
+.dna-audit-stale,.dna-audit-edited{border-color:rgba(233,178,51,.55)}
+.dna-audit-miss{border-color:rgba(224,82,82,.55)}
+.dna-audit-foreign{border-color:rgba(74,144,226,.5)}
+.dna-audit-sum{margin:10px 0 0;font-size:.84rem;font-weight:600}
+.dna-audit-sum-ok{color:#7ecb86}
+.dna-audit-ref{margin:6px 0 0;font-size:.74rem;opacity:.6;word-break:break-word}
+
 /* 公告底部按钮：用自己的类，不吃本体 st-chatu8-edit-button（独立版没有那份样式，会变成白块） */
 #st-chatu8-tab-dna .dna-notice-foot,
 .dna-notice-foot{

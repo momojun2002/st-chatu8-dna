@@ -4749,6 +4749,32 @@ const SEND_CROW_CSS = String.raw`
     opacity:.62;
     font-variant-numeric:tabular-nums
 }
+/* 胶囊基类：常驻 / 触发 / 实时 这三个小开关共用。
+   以前只有 .dna-grp-chip 这个类名、没有任何样式，按钮就退回浏览器默认外观
+   （浅灰白底 + 黑字），深色主题下白得刺眼、文字也糊。这里补上外观；
+   具体尺寸仍由下面 .dna-sendmode / .dna-groupmode / .dna-grouplive 覆盖（它们更具体）。 */
+#st-chatu8-settings #dna-tab .dna-grp-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:2px 7px;
+    border-radius:6px;
+    border:1px solid var(--st-chatu8-border-color, rgba(128,128,128,.35));
+    background:transparent;
+    color:var(--st-chatu8-text-primary, inherit);
+    font-size:.7rem;
+    line-height:1.5;
+    cursor:pointer;
+    white-space:nowrap;
+    transition:background-color .15s ease, border-color .15s ease;
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip:hover:not(:disabled){
+    border-color:var(--st-chatu8-accent-primary, #a855f7);
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip.is-on{
+    background:rgba(168,85,247,.16);
+    border-color:rgba(168,85,247,.5);
+}
 /* 组头右边的整本常驻/触发：比条目行里的胶囊再小一号，两个并着不挤 */
 #st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode{
     flex:0 0 auto;
@@ -10660,7 +10686,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.8.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.8.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12961,7 +12987,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.8.0';
+const DNA_VERSION = '3.8.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15447,7 +15473,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.8.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.8.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15644,6 +15670,7 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.8.1', date: '2026-12-12', changes: ['修复：「发送数据」组头的常驻 / 触发 / 实时三个小按钮发白——它们共用的胶囊样式从来没定义过，按钮退回浏览器默认外观了。', '条目行里的常驻 / 触发两个胶囊一并修好；实时开关打开时仍是蓝色，尺寸都没变。'] },
     { version: '3.8.0', date: '2026-12-12', changes: ['优化：手动生成「① 按世界书条目生成」的条目列表改为每页 20 条，世界书上千条时打开面板不再卡。', '翻页条放在列表框下方；换世界书或改搜索词自动回到第 1 页，翻页后列表滚回顶部。'] },
     { version: '3.7.9', date: '2026-12-12', changes: ['修复：全局角色被 AI 更新一次后就从「全局角色」栏位里消失，再点小地球却提示「全局库里已经有同名角色」——重建档案时把全局标记丢了。', '修复：回档、导入覆盖同一条全局角色也会把全局标记弄丢。', '新增：打开档案库自动认回被旧版本弄丢全局标记的档案，不用重新设为全局。'] },
     { version: '3.7.8', date: '2026-12-12', changes: ['优化：公告置顶段收尾补上对数据来源的致谢。'] },
@@ -16119,7 +16146,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.8.0';
+window.__ST_CHATU8_DNA_VERSION__ = '3.8.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

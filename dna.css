@@ -834,6 +834,32 @@
     opacity:.62;
     font-variant-numeric:tabular-nums
 }
+/* 胶囊基类：常驻 / 触发 / 实时 这三个小开关共用。
+   以前只有 .dna-grp-chip 这个类名、没有任何样式，按钮就退回浏览器默认外观
+   （浅灰白底 + 黑字），深色主题下白得刺眼、文字也糊。这里补上外观；
+   具体尺寸仍由下面 .dna-sendmode / .dna-groupmode / .dna-grouplive 覆盖（它们更具体）。 */
+#st-chatu8-settings #dna-tab .dna-grp-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:2px 7px;
+    border-radius:6px;
+    border:1px solid var(--st-chatu8-border-color, rgba(128,128,128,.35));
+    background:transparent;
+    color:var(--st-chatu8-text-primary, inherit);
+    font-size:.7rem;
+    line-height:1.5;
+    cursor:pointer;
+    white-space:nowrap;
+    transition:background-color .15s ease, border-color .15s ease;
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip:hover:not(:disabled){
+    border-color:var(--st-chatu8-accent-primary, #a855f7);
+}
+#st-chatu8-settings #dna-tab .dna-grp-chip.is-on{
+    background:rgba(168,85,247,.16);
+    border-color:rgba(168,85,247,.5);
+}
 /* 组头右边的整本常驻/触发：比条目行里的胶囊再小一号，两个并着不挤 */
 #st-chatu8-settings #dna-tab .dna-send-group-hd .dna-groupmode{
     flex:0 0 auto;

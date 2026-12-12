@@ -648,6 +648,33 @@ function bucket(key, create) {
     return b;
 }
 
+/* 自愈：把旧版本剥掉标记的全局角色认回来。
+   v3.7.8 之前 saveRecord / restoreHistory 重建档案时没回填 _global，共用库里可能留下一批
+   「躺在 SHARED 桶、却没有全局标记」的档案：它们在全局栏位里看不见（globalEntries 过滤掉了），
+   又占着名字让「设为全局」被挡，还照样被 libOfName 当成共用库记录去改去删。
+   非「全局共用一份」模式下，共用库只用来放全局角色，所以库里缺标记的一律是被剥掉的，补回来即可。
+   「全局共用一份」模式下当前库就是共用库，里面本来就有普通档案，不能盲补，直接跳过。
+   幂等，一个会话只跑一次。 */
+let orphanGlobalAdopted = false;
+function adoptOrphanGlobals() {
+    if (orphanGlobalAdopted) return 0;
+    orphanGlobalAdopted = true;
+    if (followMode() === 'global') return 0;
+    const g = S.records[SHARED];
+    if (!g || !g.entries || typeof g.entries !== 'object') return 0;
+    let fixed = 0;
+    for (const k in g.entries) {
+        const rec = g.entries[k];
+        if (rec && typeof rec === 'object' && !rec._global) { rec._global = true; fixed++; }
+    }
+    if (fixed) {
+        g.updated = Date.now();
+        saveSettings(true);
+        log('已认回 ' + fixed + ' 条被旧版本弄丢全局标记的档案，它们重新回到全局栏位（不用重新设为全局）');
+    }
+    return fixed;
+}
+
 /* 全局角色：存在共用库里并带 _global 标记，任何库读的时候都会合并进来 */
 function globalEntries() {
     const g = S.records[SHARED] && S.records[SHARED].entries;
@@ -685,7 +712,9 @@ function setGlobalRecord(name, on, force) {
             rec._global = true;
         } else {
             const g = bucket(SHARED, true);
-            if (g.entries[name] && g.entries[name] !== rec) {
+            /* 只有「确实还带着全局标记」的同名才挡。旧版本在共用库里留下过丢了 _global 的
+               影子档案，拿它挡路就会出现「全局栏位明明是空的，却提示已在全局」。 */
+            if (g.entries[name] && g.entries[name] !== rec && g.entries[name]._global) {
                 /* 同名一律不上传，避免两边打架。要传就把其中一个改名，或先取消那条的全局。 */
                 toast('全局库里已经有同名角色「' + name + '」了，不能重复设为全局', 'error');
                 log('未上传：全局库里已有同名角色「' + name + '」', 'error');
@@ -953,6 +982,9 @@ function restoreHistory(name, idx) {
     }
     if (rec._locked) out._locked = true;
     if (rec._forceSend) out._forceSend = true;
+    /* 回档退回的是「内容」，身份不能跟着退：这条现在是全局角色，
+       历史那一版成为全局之前的快照里没有 _global，不显式补就会把标记弄丢。 */
+    if (rec._global) out._global = true;
     out._updated = snap._updated || Date.now();
     out._floor = snap._floor || '';
     out._hist = [snapshotRecord(rec)].concat(hist.filter((x, i) => i !== idx)).slice(0, HIST_MAX);
@@ -1039,6 +1071,13 @@ function saveRecord(profile, floor) {
     }
     /* 强制发送是用户自己勾的，AI 更新档案时不能丢 */
     if (old && old._forceSend) rec._forceSend = true;
+    /* 全局标记同样是用户定的身份，AI 更新时更不能丢。上面那个「保留旧字段」的循环把
+       _ 开头的键全跳过了，这里不补，重建出来的 rec 就是个没有 _global 的新对象，
+       而它会被原地写回共用库（b.entries[name] = rec）——
+       于是这条档案立刻从全局栏位消失（globalEntries 只认带标记的），
+       可它确实还躺在共用库里占着名字，「设为全局」又被同名检查挡下。
+       这就是「全局明明是空的、这点地球却说已经在全局」那个影子档案的来历。 */
+    if (old && old._global) rec._global = true;
     rec._updated = Date.now();
     rec._floor = floor || '';
     /* 留档：这次真有改动才把「上一版」压进历史；内容一模一样就不留（免得空写把 3 份冲掉） */
@@ -10619,7 +10658,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.8</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.7.9</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12903,7 +12942,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.8';
+const DNA_VERSION = '3.7.9';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14379,6 +14418,8 @@ function renderList() {
 
     updateDerivedUI();
     try { migrateFieldLocks(); } catch (e) { /* 迁移失败不影响查看 */ }
+    /* 全局栏位的数据源就是 globalEntries()，所以自愈必须排在渲染之前 */
+    try { adoptOrphanGlobals(); } catch (e) { /* 认回失败不影响查看 */ }
     try { sanitizeAliases(); } catch (e) { /* 清别称失败就下次再说 */ }
     const entries = currentEntries();
     const gMap = globalEntries();
@@ -14971,6 +15012,9 @@ function mergeEntries(b, src) {
         /* 锁是本地状态：导入覆盖时别把它冲掉（导入文件自己带 _locked 的话以文件为准） */
         if (prev && prev._locked) merged._locked = true;
         if (prev && prev._forceSend) merged._forceSend = true;
+        /* 全局标记同理：「全局共用一份」模式下当前库就是共用库，导入覆盖同名档案时
+           文件里往往不带 _global，不继承下来这条全局角色就会掉出全局栏位（同 saveRecord 那个坑） */
+        if (prev && prev._global) merged._global = true;
         if (prev && !recordSame(prev, merged)) merged._hist = [snapshotRecord(prev)].concat(Array.isArray(prev._hist) ? prev._hist : []).slice(0, HIST_MAX);
         b.entries[nm] = merged;
     }
@@ -15366,7 +15410,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.8 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.7.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15563,6 +15607,7 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.7.9', date: '2026-12-12', changes: ['修复：全局角色被 AI 更新一次后就从「全局角色」栏位里消失，再点小地球却提示「全局库里已经有同名角色」——重建档案时把全局标记丢了。', '修复：回档、导入覆盖同一条全局角色也会把全局标记弄丢。', '新增：打开档案库自动认回被旧版本弄丢全局标记的档案，不用重新设为全局。'] },
     { version: '3.7.8', date: '2026-12-12', changes: ['优化：公告置顶段收尾补上对数据来源的致谢。'] },
     { version: '3.7.7', date: '2026-12-12', changes: ['新增：公告置顶「检查我的预设」，逐套核对上下文预设是否等于插件自带那份，并可一键更新内置。', '优化：公告里说清「装了新插件 ≠ 预设自动变新」，避免用旧预设却以为已经生效。'] },
     { version: '3.7.6', date: '2026-12-11', changes: ['修复：同一次回复只要出现档案截断，整份回复不收录并提示截断。'] },
@@ -16036,7 +16081,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.8';
+window.__ST_CHATU8_DNA_VERSION__ = '3.7.9';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

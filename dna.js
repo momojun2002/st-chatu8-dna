@@ -8557,9 +8557,10 @@ function libHit(e, q, scope) {
 }
 
 /* 列表翻页条：上一页 / 页码窗口 / 下一页。点一下由列表上的事件委托接住 */
-function libPagerHtml(page, pages, total) {
+function libPagerHtml(page, pages, total, attr) {
+    const A = attr || 'data-libpage';
     const mk = (p, label, on, dis) => '<button type="button" class="dna-page-btn'
-        + (on ? ' is-on' : '') + '" data-libpage="' + p + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>';
+        + (on ? ' is-on' : '') + '" ' + A + '="' + p + '"' + (dis ? ' disabled' : '') + '>' + label + '</button>';
     const parts = [mk(page - 1, '‹', false, page <= 1)];
     let from = Math.max(1, page - 2), to = Math.min(pages, from + 4);
     from = Math.max(1, Math.min(from, to - 4));
@@ -10309,6 +10310,7 @@ const PANEL_HTML = `
           </span>
         </div>
         <div class="dna-entries" data-dna="genEntryList"></div>
+        <div class="dna-pager-box" data-dna="genEntryPager"></div>
       </div>
       
       <div class="dna-actions">
@@ -10658,7 +10660,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.7.9</span>
+        <span class="dna-badge" data-dna="curVer">当前 v3.8.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -10924,21 +10926,37 @@ function bodyHitSnippet(e, q) {
     return (from > 0 ? '…' : '') + c.slice(from, to).replace(/\s+/g, ' ').trim() + (to < c.length ? '…' : '');
 }
 
+/* 世界书条目多的时候这里能上千条，而每条都是带勾选框和按钮的行，
+   一次性铺满会把面板拖卡；所以按页渲染，一次只建 20 行的 DOM。
+   页码只活在内存里（不写存档）：换世界书、改搜索词回第 1 页，
+   勾选和保存正文都留在当前页，免得勾一条就被弹回开头。 */
+const GEN_PAGE_SIZE = 20;
+let genEntryPage = 1;
+
 function renderGenEntries() {
     const box = document.querySelector('#dna-tab [data-dna="genEntryList"]');
     if (!box) return;
+    const pager = document.querySelector('#dna-tab [data-dna="genEntryPager"]');
     const picked = new Set(S.genEntries || []);
     const sEl = document.querySelector('#dna-tab [data-dna="genEntrySearch"]');
     const q = String((sEl && sEl.value) || '').trim().toLowerCase();
     const list = onFirst(genEntriesCache.filter((e) => !q || entryHay(e).indexOf(q) >= 0),
         (e) => picked.has(e.key));
+    /* 搜索结果变少时当前页可能已经不存在了，先夹回合法页再切 */
+    const pages = Math.max(1, Math.ceil(list.length / GEN_PAGE_SIZE));
+    const page = genEntryPage = Math.min(pages, Math.max(1, genEntryPage));
+    const from = (page - 1) * GEN_PAGE_SIZE;
+    if (pager) pager.innerHTML = pages > 1 ? libPagerHtml(page, pages, list.length, 'data-genpage') : '';
     if (!list.length) {
         box.innerHTML = '<div class="dna-entries-empty">' +
             (genEntriesCache.length ? '没有匹配的条目' : '这里没有可选的条目') + '</div>';
         renderGenInfo();
         return;
     }
-    box.innerHTML = list.map((e, ord) => {
+    box.innerHTML = list.slice(from, from + GEN_PAGE_SIZE).map((e, i) => {
+        /* ord 必须是「筛选后列表里的全局序号」，不能是页内下标：
+           勾完之后 onTopRows 靠它把取消勾选的行按原顺序排回去。 */
+        const ord = from + i;
         const on = picked.has(e.key);
         const genSnip = bodyHitSnippet(e, q);
         return dnaEntryRowHtml({
@@ -11636,6 +11654,7 @@ async function loadGenSource() {
     }
     genCharsCache = chatu8CharPresets();
     genOutfitsCache = chatu8OutfitPresets();
+    genEntryPage = 1;   /* 数据源整个换了，留在旧页码会是一片空白 */
     renderGenEntries();
     renderGenChars();
     renderGenOutfits();
@@ -12942,7 +12961,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.7.9';
+const DNA_VERSION = '3.8.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13609,7 +13628,25 @@ function bindPanel() {
         }
     });
     tab.querySelector('[data-dna="genReload"]').addEventListener('click', () => loadGenSource());
-    tab.querySelector('[data-dna="genEntrySearch"]').addEventListener('input', () => renderGenEntries());
+    tab.querySelector('[data-dna="genEntrySearch"]').addEventListener('input', () => {
+        genEntryPage = 1;   /* 搜完从第 1 页看起 */
+        renderGenEntries();
+    });
+    /* 翻页条在列表框外面，单独接它的点击（同档案库的做法） */
+    const genEntryPager = tab.querySelector('[data-dna="genEntryPager"]');
+    if (genEntryPager) genEntryPager.addEventListener('click', (e) => {
+        const pg = (e.target && e.target.closest) ? e.target.closest('[data-genpage]') : null;
+        if (!pg) return;
+        e.preventDefault();
+        const num = parseInt(pg.getAttribute('data-genpage'), 10);
+        if (num >= 1 && num !== genEntryPage) {
+            genEntryPage = num;
+            renderGenEntries();
+            /* 翻页后把列表框滚回顶部，不然还停在上一次的滚动位置 */
+            const lb = tab.querySelector('[data-dna="genEntryList"]');
+            if (lb) lb.scrollTop = 0;
+        }
+    });
     tab.querySelector('[data-dna="genEntryList"]').addEventListener('click', (e) => {
         const eye = e.target.closest('[data-genlook]');
         if (!eye) return;
@@ -15410,7 +15447,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.7.9 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v3.8.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15607,6 +15644,7 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '3.8.0', date: '2026-12-12', changes: ['优化：手动生成「① 按世界书条目生成」的条目列表改为每页 20 条，世界书上千条时打开面板不再卡。', '翻页条放在列表框下方；换世界书或改搜索词自动回到第 1 页，翻页后列表滚回顶部。'] },
     { version: '3.7.9', date: '2026-12-12', changes: ['修复：全局角色被 AI 更新一次后就从「全局角色」栏位里消失，再点小地球却提示「全局库里已经有同名角色」——重建档案时把全局标记丢了。', '修复：回档、导入覆盖同一条全局角色也会把全局标记弄丢。', '新增：打开档案库自动认回被旧版本弄丢全局标记的档案，不用重新设为全局。'] },
     { version: '3.7.8', date: '2026-12-12', changes: ['优化：公告置顶段收尾补上对数据来源的致谢。'] },
     { version: '3.7.7', date: '2026-12-12', changes: ['新增：公告置顶「检查我的预设」，逐套核对上下文预设是否等于插件自带那份，并可一键更新内置。', '优化：公告里说清「装了新插件 ≠ 预设自动变新」，避免用旧预设却以为已经生效。'] },
@@ -16081,7 +16119,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.7.9';
+window.__ST_CHATU8_DNA_VERSION__ = '3.8.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

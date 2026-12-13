@@ -2623,9 +2623,8 @@ function removePreset(scope) {
 
 /* ------------------------- 内置默认预设 ------------------------- */
 /* 档案库那份：读剧情正文检索人物生成 DNA（纯 ASCII 文件名，避免解压后中文名取不到） */
-const DEFAULT_PRESET_FILE = 'presets/st_chatu8_lib_storytext_9fields_v4.json';
 /* 分部位版：核心DNA 拆成头部/上半身/下半身、服装DNA 拆成上下半身、两串拆成四串。
-   旧的那份继续留着一起装 —— 想用回十二段老预设随时能在下拉里选到。 */
+   这就是唯一的内置预设 —— 旧的十二段版不再装，老用户库里那份会被自动删掉。 */
 const DEFAULT_PRESET_FILE_V2 = 'presets/st_chatu8_lib_storytext_9fields_v5.json';
 const DEFAULT_PRESET_NAME_V2 = 'DNA档案记录版 · 分部位版';
 const DEFAULT_PRESET_NAME = 'DNA档案记录版';
@@ -2637,18 +2636,22 @@ const DEFAULT_PRESET_NAME = 'DNA档案记录版';
 const LEGACY_PRESET_NAMES = [
     '昆仑DNA档案记录版 · 九字段',
     '昆仑DNA档案记录版',
-    '昆仑DNA档案记录版 · 含世界书数据'
+    '昆仑DNA档案记录版 · 含世界书数据',
+    DEFAULT_PRESET_NAME           // 十二段版：分部位版上线后不再保留
 ];
+/* 手动生成 / 同人库那两套的旧版名字，装新版时一并删掉 */
 /* 手动生成那份：读世界书条目 / 角色管理设定，不读剧情正文 */
-const DEFAULT_GEN_PRESET_FILE = 'presets/st_chatu8_gen_worldbook_chars_v3.json';   // 纯 ASCII 文件名，避免解压后中文名取不到
-const DEFAULT_GEN_PRESET_FILE_V2 = 'presets/st_chatu8_gen_worldbook_chars_v4.json';
+const DEFAULT_GEN_PRESET_FILE_V2 = 'presets/st_chatu8_gen_worldbook_chars_v4.json';   // 纯 ASCII 文件名，避免解压后中文名取不到
 const DEFAULT_GEN_PRESET_NAME_V2 = '昆仑DNA建档版 · 世界书角色 · 分部位版';
 const DEFAULT_GEN_PRESET_NAME = '昆仑DNA建档版 · 世界书角色';
 /* 同人资料库 / 按世界书生成：这两页共用一份上下文预设（内置一份同人版） */
-const DEFAULT_RANOBE_PRESET_FILE = 'presets/st_chatu8_ranobe_fanfic_v1.json';
 const DEFAULT_RANOBE_PRESET_FILE_V2 = 'presets/st_chatu8_ranobe_fanfic_v2.json';
 const DEFAULT_RANOBE_PRESET_NAME_V2 = '昆仑DNA同人档案记录版 · 分部位版';
 const DEFAULT_RANOBE_PRESET_NAME = '昆仑DNA同人档案记录版';
+/* 手动生成 / 同人库那两套的旧版名字，装新版时一并删掉。
+   必须放在上面两个名字常量之后 —— const 有暂时性死区，写在前面会让模块一加载就崩。 */
+const LEGACY_GEN_PRESET_NAMES = [DEFAULT_GEN_PRESET_NAME];
+const LEGACY_RANOBE_PRESET_NAMES = [DEFAULT_RANOBE_PRESET_NAME];
 /* 内置同人库：以前是插件自带的 data/ranobe_categories.zip（10 MB / 9332 个分类 json），
    点「重载内置库」要整包解压，又慢又占内存。现在改成按清单从远程资料库分片下载：
    manifest.json → meta（作品表 / 服装分类）→ 角色分片 → 服装分片，只解 gzip、不解 zip。
@@ -2658,13 +2661,13 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.0.0';
+const BUILTIN_PRESET_VER = 'v4.0.2';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
    并弹一条 10 秒的横幅提醒去切上下文预设。新装的用户本来就是这份，不打扰。
    —— 内置默认模板（dnaTemplate = ''）永远等于最新版，所以新装的人不需要任何迁移。 */
-const TPL_SEED_VER = 'v4.0.0';
+const TPL_SEED_VER = 'v4.0.2';
 
 /* 升级提示浮层：横幅是单行 + 省略号，长文案会被截断，所以这条用独立的多行浮层，
    挂 10 秒自动收起来，也能点右上角 × 手动关掉。 */
@@ -2708,23 +2711,29 @@ function upgradeTemplateOnce() {
     S.tplSeedVer = TPL_SEED_VER;
     if (!isVeteran) { saveSettings(true); return false; }
 
-    /* 老用户：当前选的模板字段数跟内置默认模板对不上（＝还是旧的十二字段那套）就自动切过来。
-       自定义模板本身不删，只是不再选中，用户想切回去随时能在下拉里选到。 */
-    let switchedFrom = '';
-    if (S.dnaTemplate) {
-        const t = (S.dnaTemplates || {})[S.dnaTemplate];
+    /* 老用户：字段结构跟当前内置模板对不上的（＝还是旧的十二字段那套）直接删掉，不再留在下拉里。
+       十七字段那套自定义模板是用户自己按新结构建的，不动。 */
+    const removed = [];
+    for (const tn of Object.keys(S.dnaTemplates || {})) {
+        const t = S.dnaTemplates[tn];
         const cnt = t && Array.isArray(t.fields) ? t.fields.length : 0;
-        if (cnt !== DNA_FIELDS.length) { switchedFrom = S.dnaTemplate; S.dnaTemplate = ''; }
+        if (cnt === DNA_FIELDS.length) continue;
+        delete S.dnaTemplates[tn];
+        removed.push(tn);
+    }
+    if (S.dnaTemplate && removed.indexOf(S.dnaTemplate) >= 0) S.dnaTemplate = '';
+    /* 每张卡记住的模板选择也要跟着清掉，不然会指向一个已经不存在的模板名 */
+    for (const ck of Object.keys(S.dnaTemplatesByCard || {})) {
+        if (removed.indexOf(S.dnaTemplatesByCard[ck]) >= 0) delete S.dnaTemplatesByCard[ck];
     }
     saveSettings(true);
-    if (switchedFrom) log('档案模板已自动切到最新内置模板（原来的「' + switchedFrom + '」保留在模板下拉里，随时可以切回去）');
+    if (removed.length) log('已删除旧字段结构的模板：' + removed.join('、') + '（现在统一用内置最新的 ' + DNA_FIELDS.length + ' 字段模板）');
     log('内置模板结构已升级到 ' + TPL_SEED_VER + '（' + DNA_FIELDS.length + ' 字段：核心DNA 拆成头部/上半身/下半身、服装拆成上下半身、两串拆成四串）');
 
     /* 悬浮提示条挂 10 秒：模板已经自动切好了，但上下文预设是另一套选择，得用户自己切 */
-    const tip = '档案模板已更新到最新版（'
-        + DNA_FIELDS.length + ' 字段 · 分部位），已自动切换。'
-        + '上下文预设请到「上下文预设」切到名字带「· 分部位版」的那份，否则 AI 还会按旧字段输出；'
-        + '旧档案可在档案库勾选后点「批量重做」按新模板补齐。';
+    const tip = '已更新到最新版：档案模板与上下文预设都换成 '
+        + DNA_FIELDS.length + ' 字段的分部位版，旧版模板和旧版内置预设已经自动删掉了。'
+        + '旧档案可在档案库勾选后点「批量重做」，按新模板补齐新字段。';
     /* 等 1.5 秒再弹：启动瞬间面板还在挂载，太早弹用户可能正看着别的地方 */
     setTimeout(() => {
         try { showUpgradeTip(tip, 10000); } catch (e) { /* 浮层起不来不影响功能 */ }
@@ -2755,15 +2764,14 @@ async function seedPresetFileInto(file, bag, tag) {
 /* 装一次内置默认预设。装过就记住（seedPreset），以后就算删掉也不会每次刷新又冒出来 */
 async function ensureDefaultPreset(force) {
     /* 装过同一个版本就不再动；内置预设改版（BUILTIN_PRESET_VER 变了）自动重装一次 */
-    if (!force && S.seedPreset === DEFAULT_PRESET_FILE && S.seedPresetVer === BUILTIN_PRESET_VER) return false;
+    if (!force && S.seedPreset === DEFAULT_PRESET_FILE_V2 && S.seedPresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const oldNames = await seedPresetFileInto(DEFAULT_PRESET_FILE, S.presets, '内置默认预设');
-        const newNames = await seedPresetFileInto(DEFAULT_PRESET_FILE_V2, S.presets, '内置分部位版预设');
-        const names = oldNames.concat(newNames);
+        const newNames = await seedPresetFileInto(DEFAULT_PRESET_FILE_V2, S.presets, '内置默认预设');
+        const names = newNames;
         if (!names.length) return false;
         const found = {};
         for (const n of names) found[n] = S.presets[n].entries;
-        /* 上一版内置预设自动退场（只删我们自己装的，用户自己导入的不动） */
+        /* 旧版内置预设自动退场（只删我们自己装的，用户自己导入的不动） */
         for (const legacy of LEGACY_PRESET_NAMES) {
             if (names.indexOf(legacy) >= 0) continue;
             if (S.presets[legacy] && S.presets[legacy].source === '内置默认预设') {
@@ -2774,7 +2782,7 @@ async function ensureDefaultPreset(force) {
         /* 装内置默认预设这一次，顺手把它切成当前用的那份（只此一次，之后你手动选什么就是什么） */
         S.presetName = (S.presetName && S.presets[S.presetName]) ? S.presetName : (newNames[0] || names[0]);
         S.presetEnabled = true;
-        S.seedPreset = DEFAULT_PRESET_FILE;
+        S.seedPreset = DEFAULT_PRESET_FILE_V2;
         S.seedPresetVer = BUILTIN_PRESET_VER;
         patchPresetStart();
         saveSettings(true);
@@ -2812,19 +2820,25 @@ function migrateGenPresets() {
 
 /* 装一次手动生成的内置预设（读世界书 / 角色管理那套）。装过就记住，删掉也不会自己冒回来 */
 async function ensureDefaultGenPreset(force) {
-    if (!force && S.seedGenPreset === DEFAULT_GEN_PRESET_FILE && S.seedGenPresetVer === BUILTIN_PRESET_VER) return false;
+    if (!force && S.seedGenPreset === DEFAULT_GEN_PRESET_FILE_V2 && S.seedGenPresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const oldNames = await seedPresetFileInto(DEFAULT_GEN_PRESET_FILE, S.presetsGen, '内置手动生成预设');
-        const newNames = await seedPresetFileInto(DEFAULT_GEN_PRESET_FILE_V2, S.presetsGen, '内置手动生成分部位版预设');
-        const names = oldNames.concat(newNames);
+        const newNames = await seedPresetFileInto(DEFAULT_GEN_PRESET_FILE_V2, S.presetsGen, '内置手动生成预设');
+        const names = newNames;
         if (!names.length) return false;
         const found = {};
         for (const n of names) found[n] = S.presetsGen[n].entries;
-        /* 装这一次顺手切成当前用的那份，之后你手动选什么就是什么。
-           没有已选时优先落到分部位版（它跟新的十七字段模板对得上；旧十二段版留着备用）。 */
+        /* 旧十二段版自动退场（只删插件自己装的那份，用户自己导入的同名预设不动） */
+        for (const legacy of LEGACY_GEN_PRESET_NAMES) {
+            if (names.indexOf(legacy) >= 0) continue;
+            if (S.presetsGen[legacy] && S.presetsGen[legacy].source === '内置手动生成预设') {
+                delete S.presetsGen[legacy];
+                log('已移除旧版内置预设「' + legacy + '」');
+            }
+        }
+        /* 装这一次顺手切成当前用的那份；旧的已经删掉了，已选失效就落到分部位版 */
         S.genPresetName = (S.genPresetName && S.presetsGen[S.genPresetName]) ? S.genPresetName : (newNames[0] || names[0]);
         S.genPresetEnabled = true;
-        S.seedGenPreset = DEFAULT_GEN_PRESET_FILE;
+        S.seedGenPreset = DEFAULT_GEN_PRESET_FILE_V2;
         S.seedGenPresetVer = BUILTIN_PRESET_VER;
         saveSettings(true);
         log('已装好手动生成预设「' + names[0] + '」（' + found[names[0]].length + ' 条）');
@@ -2839,17 +2853,24 @@ async function ensureDefaultGenPreset(force) {
    只管内置那一份，自己导入 / 新建的预设一概不动。 */
 /* 内置同人预设：装过一次就不再动，内置改版（BUILTIN_PRESET_VER 变了）自动重装 */
 async function ensureDefaultRanobePreset(force) {
-    if (!force && S.seedRanobePreset === DEFAULT_RANOBE_PRESET_FILE && S.seedRanobePresetVer === BUILTIN_PRESET_VER) return false;
+    if (!force && S.seedRanobePreset === DEFAULT_RANOBE_PRESET_FILE_V2 && S.seedRanobePresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const oldNames = await seedPresetFileInto(DEFAULT_RANOBE_PRESET_FILE, S.presetsRanobe, '内置同人预设');
-        const newNames = await seedPresetFileInto(DEFAULT_RANOBE_PRESET_FILE_V2, S.presetsRanobe, '内置同人分部位版预设');
-        const names = oldNames.concat(newNames);
+        const newNames = await seedPresetFileInto(DEFAULT_RANOBE_PRESET_FILE_V2, S.presetsRanobe, '内置同人预设');
+        const names = newNames;
         if (!names.length) return false;
         const found = {};
         for (const n of names) found[n] = S.presetsRanobe[n].entries;
+        /* 旧版自动退场（只删插件自己装的） */
+        for (const legacy of LEGACY_RANOBE_PRESET_NAMES) {
+            if (names.indexOf(legacy) >= 0) continue;
+            if (S.presetsRanobe[legacy] && S.presetsRanobe[legacy].source === '内置同人预设') {
+                delete S.presetsRanobe[legacy];
+                log('已移除旧版内置预设「' + legacy + '」');
+            }
+        }
         S.ranobePresetName = (S.ranobePresetName && S.presetsRanobe[S.ranobePresetName]) ? S.ranobePresetName : (newNames[0] || names[0]);
         S.ranobePresetEnabled = true;
-        S.seedRanobePreset = DEFAULT_RANOBE_PRESET_FILE;
+        S.seedRanobePreset = DEFAULT_RANOBE_PRESET_FILE_V2;
         S.seedRanobePresetVer = BUILTIN_PRESET_VER;
         patchPresetStart();
         saveSettings(true);
@@ -3593,7 +3614,7 @@ async function libAll(scope) {
 async function onPresetReseed(scope) {
     const isGen = scope === 'gen';
     const isRanobe = scope === 'ranobe';
-    const name = isGen ? DEFAULT_GEN_PRESET_NAME : (isRanobe ? DEFAULT_RANOBE_PRESET_NAME : DEFAULT_PRESET_NAME);
+    const name = isGen ? DEFAULT_GEN_PRESET_NAME_V2 : (isRanobe ? DEFAULT_RANOBE_PRESET_NAME_V2 : DEFAULT_PRESET_NAME_V2);
     const label = presetScopeLabel(scope);
     const has = !!presetBag(scope)[name];
     const ok = confirm('把' + label + '的内置预设「' + name + '」刷新成插件里的最新版本？' +
@@ -3854,10 +3875,7 @@ function maybeShowDnaNotice() {
      - 刷新标记落后 → 是插件更新过、用户库里还是旧的 → 建议刷新
      - 标记一样却不一样 → 用户在这份内置预设上自己改过 → 刷新会覆盖，得先说清楚 */
 const DNA_PRESET_TARGETS = [
-    { scope: 'lib', name: DEFAULT_PRESET_NAME, file: DEFAULT_PRESET_FILE, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
-    { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME, file: DEFAULT_GEN_PRESET_FILE, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
-    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME, file: DEFAULT_RANOBE_PRESET_FILE, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' },
-    /* 分部位版：跟上面三份一样检查，六份内置预设全都在「检查我的预设」里过一遍 */
+    /* 三套内置预设（分部位版）都在「检查我的预设」里过一遍 */
     { scope: 'lib', name: DEFAULT_PRESET_NAME_V2, file: DEFAULT_PRESET_FILE_V2, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
     { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME_V2, file: DEFAULT_GEN_PRESET_FILE_V2, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
     { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME_V2, file: DEFAULT_RANOBE_PRESET_FILE_V2, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' }
@@ -4056,8 +4074,8 @@ function showDnaNotice(force) {
             auditBox.innerHTML = '<div class="dna-audit-list">' + rows.map(dnaAuditRowHtml).join('') + '</div>'
                 + dnaAuditSummaryHtml(rows)
                 + '<p class="dna-audit-ref">对照基准：插件自带 ' + BUILTIN_PRESET_VER
-                + '｜档案库「' + esc(DEFAULT_PRESET_NAME) + '」 · 手动生成「' + esc(DEFAULT_GEN_PRESET_NAME)
-                + '」 · 同人库「' + esc(DEFAULT_RANOBE_PRESET_NAME) + '」</p>';
+                + '｜档案库「' + esc(DEFAULT_PRESET_NAME_V2) + '」 · 手动生成「' + esc(DEFAULT_GEN_PRESET_NAME_V2)
+                + '」 · 同人库「' + esc(DEFAULT_RANOBE_PRESET_NAME_V2) + '」</p>';
             bindAuditFix();
         }).catch((e) => {
             auditBox.innerHTML = '<p class="dna-audit-sum">自检失败：' + esc(e && e.message ? e.message : e) + '</p>';
@@ -10832,7 +10850,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v4.0.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.0.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13133,7 +13151,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.0.1';
+const DNA_VERSION = '4.0.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14704,6 +14722,35 @@ function renderBatchBar(tab, listBox, allNames) {
         + '</span>';
 }
 
+/* 拆字段前的老名字 → 拆完后的新名字。批量重做完成后照这张表收尾。 */
+const LEGACY_FIELD_MAP = {
+    '核心DNA': ['头部DNA', '上半身DNA', '下半身DNA'],
+    '服装DNA': ['上半身服装', '下半身服装'],
+    '外貌串': ['上半身外貌串', '下半身外貌串'],
+    '服装串': ['上半身服装串', '下半身服装串']
+};
+
+/* 重做成功后把旧字段从这条档案里清掉，免得详情页同时出现新旧两套。
+   ⚠️ 只在对应的新字段全都填上了才删：漏填说明 AI 没搬过去，这时候删旧的就是丢内容。
+   返回被清掉的旧字段名。rec 是档案对象本身（currentEntries 的浅合并保留原引用），删它的字段键能落到真身。 */
+function pruneLegacyFields(name) {
+    let rec = currentEntries()[name];
+    if (!rec) rec = globalEntries()[name];
+    if (!rec || typeof rec !== 'object') return [];
+    const gone = [];
+    for (const oldK of Object.keys(LEGACY_FIELD_MAP)) {
+        if (!(oldK in rec)) continue;
+        /* 旧字段本来就是空的，直接清掉，不用看新字段填没填 */
+        if (!String(rec[oldK] == null ? '' : rec[oldK]).trim()) { delete rec[oldK]; gone.push(oldK); continue; }
+        const news = LEGACY_FIELD_MAP[oldK];
+        const allFilled = news.every((k) => String(rec[k] == null ? '' : rec[k]).trim());
+        if (!allFilled) continue;
+        delete rec[oldK];
+        gone.push(oldK);
+    }
+    return gone;
+}
+
 /* 真正跑：勾中的名字按 5 个一轮切片，每轮一次请求，结果写回档案 */
 async function runBatchRefresh() {
     if (batchRunning) { toast('上一批还在跑，等它跑完'); return; }
@@ -14774,8 +14821,22 @@ async function runBatchRefresh() {
                 done[nm] = 1;
                 try {
                     const res = saveProfile(prof, '批量重做');
-                    if (res.locked) { fail++; log('「' + nm + '」已锁定，跳过'); }
-                    else { ok++; log('「' + nm + '」已按当前模板重写' + (res.updated ? '（更新）' : '（新建）')); }
+                    if (res.locked) { fail++; log('「' + nm + '」已锁定，跳过'); continue; }
+                    ok++;
+                    /* 写回的是 saveProfile 规范化过的名字（形态标记可能被改写），照它去清旧字段 */
+                    let cleared = [];
+                    for (const one of (res.results || [])) {
+                        if (!one || (one.r !== 'updated' && one.r !== 'created')) continue;
+                        cleared = cleared.concat(pruneLegacyFields(one.name));
+                    }
+                    if (cleared.length) {
+                        saveSettings(true);
+                        log('「' + nm + '」已按当前模板重写，旧字段已清掉：' + cleared.join('、'));
+                    } else {
+                        const left = Object.keys(LEGACY_FIELD_MAP).filter((k) => k in (currentEntries()[nm] || {}));
+                        log('「' + nm + '」已按当前模板重写'
+                            + (left.length ? ('（旧字段 ' + left.join('、') + ' 先留着：对应的新字段还没填满，删了会丢内容）') : ''));
+                    }
                 } catch (e) { fail++; log('「' + nm + '」写档案失败：' + (e && e.message ? e.message : e), 'error'); }
             }
             BATCH_PICK = new Set(BATCH_PICK);
@@ -15808,7 +15869,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v4.0.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.0.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16005,6 +16066,12 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.0.2', date: '2026-12-13', changes: [
+        '旧的三套内置上下文预设不再装载，并且会从你现有的预设列表里自动删掉：档案库「DNA档案记录版」、手动生成「昆仑DNA建档版 · 世界书角色」、同人库「昆仑DNA同人档案记录版」。现在只装三份「· 分部位版」。认得出是插件自己装的才删，你自己导入或新建的同名预设一个字都不动。',
+        '字段结构跟当前模板对不上的自定义模板（旧的十二字段那套）自动删除，统一用内置最新的十七字段模板；按新结构自建、字段数一样的模板保留。每张卡记住的模板选择若指向已删模板也会一并清掉。',
+        '批量重做成功后自动清掉档案里的旧字段（核心DNA / 服装DNA / 外貌串 / 服装串），详情页不再新旧两套并排。为防丢内容设了条件：只有对应的新字段全部填满才删，漏填的话旧字段留着，日志会写明是哪个字段没填满。旧字段本身是空的直接清。',
+        '「更新内置」按钮和「检查我的预设」的对照基准改成三份分部位版；旧版文件已从扩展包里移除。'
+    ] },
     { version: '4.0.1', date: '2026-12-13', changes: [
         '修正：档案库批量重做里的「5 个」是一轮送几个，不是勾选上限。现在全选会把所有角色都勾上（勾 10 个就分 2 轮跑，勾 23 个分 5 轮），工具栏会显示「已选 N 个 · 分 M 轮」。',
         '批量重做过程中按「已处理 / 总数」报进度：勾 10 个就是第一轮跑完显示 5/10、第二轮跑完 10/10。'
@@ -16491,7 +16558,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '4.0.1';
+window.__ST_CHATU8_DNA_VERSION__ = '4.0.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

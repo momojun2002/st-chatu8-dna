@@ -2667,7 +2667,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.0';
+const BUILTIN_PRESET_VER = 'v4.2.1';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -13355,7 +13355,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.0';
+const DNA_VERSION = '4.2.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16469,6 +16469,12 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.1', date: '2026-12-13', changes: [
+        '修「手动生成」「同人库」两份内置预设的输出截断：模型把整份档案在思考里先打一遍草稿，等真要写 <dna> 块时输出额度已经用完，于是只收到思考、没有档案。现在思考有 200 字硬上限、每个角色只占一行，并且严禁在思考里预写或复述任何字段的值。',
+        '补全规则不再自相矛盾：资料没写时推定一个具体值就是规则授权的补全，不算编造，一次选定即锁定；角色分量、前后矛盾取哪一处、人形 / 兽形判定这些「写进思考」的要求全部压成一行；「性别/年龄」列写中文数字、头部DNA 的年龄栏写英文阶段 Tag，两处格式不同不必对齐。',
+        'ToolCall 引导里原来写着「所有详细规划统一移交至 think_tag 完成」，等于指示模型把草稿塞进思考，已改成只走内部 AST 注释，think_tag 只留收录名单。',
+        '内置预设版本升到 v4.2.1：更新后自动用新版替换掉旧的手动生成 / 同人库 / 档案库 / 批量重做四份内置预设（同名覆盖，你自己导入或改过的预设不动）。'
+    ] },
     { version: '4.2.0', date: '2026-12-13', changes: [
         '档案模板从 17 字段改成 13 字段：删掉「上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串」。生图提示词不再随档案保存，出图时由分部位 DNA 与分部位服装现拼，避免串里把同一个发型写三遍这类矛盾。',
         '升级时自动清空旧档案里这四栏的内容（含旧名「外貌串 / 服装串」），并把这些名字从「照片提示词」的勾选里去掉；内置模板与三份内置上下文预设自动替换成新版，不用手动删。',

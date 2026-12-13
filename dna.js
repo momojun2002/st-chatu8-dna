@@ -2687,7 +2687,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.0.2';
+const BUILTIN_PRESET_VER = 'v4.1.1';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -4698,24 +4698,56 @@ const DNA_MODAL_BTN_CSS = String.raw`
 /* 档案批量重做：勾选框 + 工具栏（dna.css 里有逐字相同的一份） */
 /* 批量重做页签 */
 const BATCH_TAB_CSS = String.raw`
-.dna-batch-note{font-size:0.83rem;line-height:1.65;opacity:0.78;margin:0 0 10px}
-.dna-batch-note b{font-weight:700;opacity:1}
-.dna-batch-max{max-width:96px}
-.dna-batch-list{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:4px}
-.dna-batch-row{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:rgba(128,128,128,0.08);cursor:pointer}
-.dna-batch-row:hover{border-color:rgba(128,128,128,0.32)}
-.dna-batch-row.is-on{background:rgba(128,190,255,0.14);border-color:rgba(128,190,255,0.45)}
+.dna-batch-hero{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.dna-batch-hero-t{flex:1 1 240px;min-width:0}
+.dna-batch-hero-t h3{margin:0 0 4px}
+.dna-batch-hero-t p{margin:0;font-size:0.82rem;line-height:1.7;opacity:0.76}
+.dna-batch-hero-t b{font-weight:700;opacity:1}
+.dna-batch-count{flex:0 0 auto;padding:5px 11px;border-radius:999px;background:rgba(128,190,255,0.14);font-size:0.82rem;line-height:1.5;white-space:nowrap}
+.dna-batch-count b{font-size:1.05rem;font-weight:800}
+.dna-batch-cy{margin-left:7px;opacity:0.72}
+.dna-batch-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.dna-batch-search{position:relative;flex:1 1 210px;min-width:180px;display:flex;align-items:center}
+.dna-batch-search i.fa-magnifying-glass{position:absolute;left:10px;font-size:0.8rem;opacity:0.5;pointer-events:none}
+.dna-batch-search input{width:100%;padding-left:30px;padding-right:30px}
+.dna-batch-clear{position:absolute;right:6px;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:rgba(128,128,128,0.16);color:inherit;cursor:pointer;font-size:0.72rem;line-height:22px}
+.dna-batch-clear:hover{background:rgba(128,128,128,0.3)}
+.dna-batch-sel{display:flex;gap:6px;flex-wrap:wrap}
+.dna-batch-step{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:0.84rem}
+.dna-batch-step-lb{opacity:0.76}
+.dna-batch-num{display:inline-flex;align-items:center;border-radius:8px;overflow:hidden;border:1px solid rgba(128,128,128,0.28)}
+.dna-batch-num-btn{width:26px;height:26px;padding:0;border:0;background:rgba(128,128,128,0.12);color:inherit;cursor:pointer;font-size:0.72rem;line-height:1}
+.dna-batch-num-btn:hover{background:rgba(128,128,128,0.26)}
+.dna-batch-num-v{min-width:30px;text-align:center;font-size:0.95rem;font-weight:800;background:transparent}
+.dna-batch-quick{display:inline-flex;gap:5px;margin-left:auto}
+.dna-batch-quick button{padding:3px 9px;border-radius:7px;border:1px solid rgba(128,128,128,0.24);background:rgba(128,128,128,0.08);color:inherit;font-size:0.8rem;cursor:pointer}
+.dna-batch-quick button:hover{border-color:rgba(128,190,255,0.6);background:rgba(128,190,255,0.14)}
+.dna-batch-quick button.is-wide{padding-left:11px;padding-right:11px}
+.dna-batch-list{max-height:400px;overflow:auto;display:flex;flex-direction:column;gap:9px}
+.dna-batch-grp{display:flex;flex-direction:column;gap:4px}
+.dna-batch-grp-hd{display:flex;align-items:center;gap:7px;font-size:0.78rem;font-weight:700;opacity:0.62;padding:2px 2px 0}
+.dna-batch-grp-hd span{font-weight:400;padding:0 6px;border-radius:999px;background:rgba(128,128,128,0.16)}
+.dna-batch-row{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:rgba(128,128,128,0.07);cursor:pointer;transition:background .12s,border-color .12s}
+.dna-batch-row:hover{border-color:rgba(128,128,128,0.3);background:rgba(128,128,128,0.12)}
+.dna-batch-row.is-on{background:rgba(128,190,255,0.13);border-color:rgba(128,190,255,0.42)}
 .dna-batch-row input[type=checkbox]{width:17px;height:17px;flex:0 0 auto;margin:0;cursor:pointer}
 .dna-batch-nm{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
-.dna-batch-st{flex:0 0 auto;font-size:0.78rem;padding:1px 7px;border-radius:999px;background:rgba(128,128,128,0.18);opacity:0.85}
-.dna-batch-st.is-full{background:rgba(120,220,150,0.2)}
-.dna-batch-st.is-part{background:rgba(255,190,90,0.22)}
-.dna-batch-st.is-none{background:rgba(255,120,120,0.2)}
-.dna-batch-prog{margin-top:8px;font-size:0.86rem}
+.dna-batch-st{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;padding:2px 8px;border-radius:999px;background:rgba(128,128,128,0.16);opacity:0.9}
+.dna-batch-st i{font-size:0.68rem}
+.dna-batch-st.is-full{background:rgba(120,220,150,0.18);color:#7fd6a0}
+.dna-batch-st.is-part{background:rgba(255,190,90,0.18);color:#e9bb74}
+.dna-batch-st.is-none{background:rgba(255,120,120,0.16);color:#e89a9a}
+.dna-batch-empty{display:flex;align-items:center;gap:9px;padding:20px 12px;border:1px dashed rgba(128,128,128,0.3);border-radius:11px;font-size:0.85rem;opacity:0.7}
+.dna-batch-act{margin-top:11px}
+.dna-batch-go{font-weight:700}
+.dna-batch-go:disabled{opacity:0.5;cursor:not-allowed}
+.dna-batch-prog{margin-top:9px;font-size:0.85rem}
 .dna-batch-prog:empty{display:none}
-.dna-batch-prog-hd{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:9px;background:rgba(128,128,128,0.1)}
-.dna-batch-prog-hd.is-done{background:rgba(120,220,150,0.16)}
-.dna-batch-prog-hd.is-bad{background:rgba(255,150,90,0.16)}
+.dna-batch-track{height:5px;border-radius:999px;background:rgba(128,128,128,0.18);overflow:hidden;margin-bottom:7px}
+.dna-batch-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,rgba(128,190,255,0.75),rgba(150,225,190,0.85));transition:width .35s ease}
+.dna-batch-prog-hd{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:9px;background:rgba(128,128,128,0.09);line-height:1.6}
+.dna-batch-prog-hd.is-done{background:rgba(120,220,150,0.15)}
+.dna-batch-prog-hd.is-bad{background:rgba(255,150,90,0.15)}
 `;
 
 const UPGRADE_TIP_CSS = String.raw`
@@ -8330,9 +8362,9 @@ function logBreakthrough() {
 /* 记录最近一次 AI 的原始返回，供人工核对。只在内存里，刷新页面就没了。 */
 const LAST_REPLY = { lib: '', gen: '', ranobe: '' };
 
-/* scope 到实时回复框的映射：lib / gen / ranobe → aiReplyLib / aiReplyGen / aiReplyRanobe */
+/* scope 到实时回复框的映射：lib / gen / ranobe / batch → aiReplyLib / aiReplyGen / aiReplyRanobe / aiReplyBatch */
 function replyKey(scope) {
-    return (scope === 'gen' || scope === 'ranobe') ? scope : 'lib';
+    return (scope === 'gen' || scope === 'ranobe' || scope === 'batch') ? scope : 'lib';
 }
 
 function replyField(base, scope) {
@@ -10523,35 +10555,90 @@ const PANEL_HTML = `
   </div>
 
   <!-- ============ 手动生成 ============ -->
-  <!-- ============ 批量重做：勾一批已有档案，按当前模板重写 ============ -->
+  <!-- ============ 批量重做：跟随档案库的角色档案，按当前模板分批重写 ============ -->
   <div class="dna-panel" data-dna-panel="batch">
     <div class="st-chatu8-settings-section">
-      <div class="dna-sec-head">
-        <h3><i class="fa-solid fa-list-check"></i> 要重做的角色</h3>
-        <div class="dna-sec-actions">
-          <span class="dna-badge" data-dna="batchCount">已选 0 个</span>
-          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchAll">全选</button>
-          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchNone">全不选</button>
+      <div class="dna-batch-hero">
+        <div class="dna-batch-hero-t">
+          <h3><i class="fa-solid fa-list-check"></i> 批量重做</h3>
+          <p>勾上不满意的角色，按<b>当前模板</b>整份重写：旧内容搬进新字段、缺的补全、四条串重新编译；新字段填满后旧字段会自动清掉。<br>列表跟随档案库的分组与顺序。</p>
+        </div>
+        <span class="dna-badge dna-batch-count" data-dna="batchCount"></span>
+      </div>
+
+      <div class="dna-batch-tools">
+        <div class="dna-batch-search">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" class="st-chatu8-text-input" data-dna="batchSearch" placeholder="搜名字 / 别称 / 同人标签">
+          <button type="button" class="dna-batch-clear" data-dna="batchClear" title="清空筛选"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="dna-batch-sel">
+          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchAll"><i class="fa-solid fa-check-double"></i> 全选这批</button>
+          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchInvert"><i class="fa-solid fa-right-left"></i> 反选</button>
+          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchNone"><i class="fa-solid fa-eraser"></i> 清空勾选</button>
         </div>
       </div>
-      <p class="dna-batch-note">重做＝把这条档案按<b>当前模板</b>整个重写一遍：旧内容搬进新字段、缺的补全、四条串重新编译。
-         旧字段（核心DNA / 服装DNA / 外貌串 / 服装串）在新字段填满后会自动清掉。</p>
-      <div class="st-chatu8-field">
-        <label>筛选</label>
-        <input type="text" class="st-chatu8-text-input" data-dna="batchSearch" placeholder="按名字找，只影响下面的列表">
+
+      <div class="dna-batch-step">
+        <span class="dna-batch-step-lb">每轮送</span>
+        <span class="dna-batch-num">
+          <button type="button" class="dna-batch-num-btn" data-batch-step="-1" title="少一个"><i class="fa-solid fa-minus"></i></button>
+          <b class="dna-batch-num-v" data-dna="batchMaxNum">5</b>
+          <button type="button" class="dna-batch-num-btn" data-batch-step="1" title="多一个"><i class="fa-solid fa-plus"></i></button>
+        </span>
+        <span class="dna-batch-step-lb">个</span>
+        <span class="dna-batch-quick">
+          <button type="button" data-batch-quick="3">3</button>
+          <button type="button" data-batch-quick="5">5</button>
+          <button type="button" data-batch-quick="10">10</button>
+          <button type="button" class="is-wide" data-batch-quick="all">一轮跑完</button>
+        </span>
       </div>
-      <div class="st-chatu8-field">
-        <label>每轮送几个角色</label>
-        <input type="number" class="st-chatu8-text-input dna-batch-max" data-dna="batchMaxInput" min="1" max="20" step="1">
-        <span class="dna-batch-note">勾多少个都行，跑起来按这个数字分批，一轮一次请求。</span>
-      </div>
+
       <div class="dna-list dna-batch-list" data-dna="batchList"></div>
-      <div class="dna-actions">
-        <button type="button" class="st-chatu8-btn" data-dna="batchRun"><i class="fa-solid fa-wand-magic-sparkles"></i>开始批量重做</button>
-        <button type="button" class="st-chatu8-btn dna-btn-abort" data-dna="batchAbort" disabled><i class="fa-solid fa-stop"></i>中断</button>
+      <div class="dna-batch-empty" data-dna="batchEmpty" style="display:none"><i class="fa-solid fa-inbox"></i><span data-dna="batchEmptyTxt"></span></div>
+
+      <div class="dna-actions dna-batch-act">
+        <button type="button" class="st-chatu8-btn dna-batch-go" data-dna="batchRun"><i class="fa-solid fa-wand-magic-sparkles"></i><span data-dna="batchRunLabel">开始批量重做</span></button>
+        <button type="button" class="st-chatu8-btn dna-btn-abort" data-dna="batchAbort" disabled><i class="fa-solid fa-stop"></i> 中断</button>
       </div>
       <div class="dna-batch-prog" data-dna="batchProg"></div>
     </div>
+
+    <div class="st-chatu8-settings-section">
+      <h3><i class="fa-solid fa-flask"></i> 测试工具</h3>
+      <p class="dna-batch-note">拿当前勾选的角色试组装，确认预设和字段对不对再正式跑。测试<b>不会写档案</b>。</p>
+      <div class="dna-actions">
+        <button type="button" class="st-chatu8-btn" data-dna="batchTestPreview"><i class="fa-solid fa-eye"></i>① 只组装（不请求）</button>
+        <button type="button" class="st-chatu8-btn" data-dna="batchTestRun"><i class="fa-solid fa-paper-plane"></i>② 组装 + 发测试请求</button>
+        <button type="button" class="st-chatu8-btn" data-dna="batchTestClear">清空</button>
+      </div>
+      <div class="st-chatu8-field-col">
+        <label>组合提示词（真正发出去的 messages + tools）</label>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="batchTestPrompt" rows="8" readonly placeholder="点「① 只组装」看看这一轮到底发什么给 AI。"></textarea>
+      </div>
+      <div class="st-chatu8-field-col">
+        <label>测试结果（只看不存）</label>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="batchTestResult" rows="8" readonly placeholder="点「② 组装 + 发测试请求」，AI 返回的原文显示在这里，不会写进档案库。"></textarea>
+        <div class="dna-hint dna-hint-inline" data-dna="batchTestHint"></div>
+      </div>
+    </div>
+
+    <div class="st-chatu8-settings-section dna-fold" data-fold="batchAI">
+      <div class="dna-fold-head">
+        <h3><i class="fa-solid fa-comment-dots"></i> AI 回复（实时）</h3>
+        <button type="button" class="dna-fold-btn" data-fold-btn="batchAI" title="收起 / 展开这块"><i class="fa-solid fa-chevron-up"></i></button>
+      </div>
+      <div class="dna-status-row">
+        <span class="dna-badge" data-dna="aiReplyBatchState">待命</span>
+        <span class="dna-hint" data-dna="aiReplyBatchMeta"></span>
+      </div>
+      <div class="st-chatu8-field-col">
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="aiReplyBatch" rows="10" readonly placeholder="还没有内容。跑一批重做，AI 正在写什么、写了多少，都会实时出现在这里。"></textarea>
+        <div class="dna-hint dna-hint-inline"><button class="st-chatu8-btn dna-btn-sm" data-dna="aiReplyBatchCopy"><i class="fa-regular fa-copy"></i>复制</button><button class="st-chatu8-btn dna-btn-sm" data-dna="aiReplyBatchClear">清空</button></div>
+      </div>
+    </div>
+
     ${presetCardHtml('batch', { boxTitle: '批量重做预设操作' })}
     ${profileCardHtml('batch')}
   </div>
@@ -10957,7 +11044,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v4.1.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.1.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13258,7 +13345,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.1.0';
+const DNA_VERSION = '4.1.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14809,6 +14896,9 @@ function pruneLegacyFields(name) {
 /* ---------- 批量重做页签的渲染 / 绑定 ---------- */
 let BATCH_Q = '';            // 这个页签自己的筛选词
 let BATCH_NAMES = [];        // 当前列出来可选的角色名（全选用它）
+/* 档案库每次渲染都会把它的分组顺序与筛选结果塞进这两个数组，批量重做页签照着显示 */
+let LIB_VIEW_ORDER = [];
+let LIB_VIEW_FILTERED = [];
 
 /* 这条档案有没有已经按新模板写过：头部DNA 是新模板才有的字段，拿它当探针最直观 */
 function batchRecState(rec) {
@@ -14820,42 +14910,71 @@ function batchRecState(rec) {
     return { txt: '字段齐', cls: 'is-full' };
 }
 
+/* 把角色按「本名」归到一组，同角色的多个形态挨着显示，跟档案库一个排法 */
+function batchGroupsOf(list) {
+    const out = [];
+    const idx = new Map();
+    for (const x of list) {
+        const base = formInfo(String(x.name || '')).base || String(x.name || '');
+        if (!idx.has(base)) { idx.set(base, out.length); out.push({ base, items: [] }); }
+        out[idx.get(base)].items.push(x);
+    }
+    return out;
+}
+
 function renderBatchPanel() {
     const tab = document.querySelector('#dna-tab');
     if (!tab) return;
     const box = tab.querySelector('[data-dna="batchList"]');
     if (!box) return;
     const entries = currentEntries();
+    /* 数据源优先用档案库那份（含分组顺序 / 全局置顶 / 形态排序）；
+       档案库还没渲染过才自己兜一遍，保证不会显示成空表 */
+    const pool = (LIB_VIEW_ORDER.length ? LIB_VIEW_ORDER : Object.keys(entries).map((nm) => ({ name: nm })))
+        .filter((x) => x && x.name && entries[x.name]);
     const q = String(BATCH_Q || '').trim().toLowerCase();
-    const names = Object.keys(entries)
-        .filter((nm) => !q || String(nm).toLowerCase().indexOf(q) >= 0)
-        .sort((a, b) => String(a).localeCompare(String(b), 'zh'));
-    BATCH_NAMES = names;
+    const shown = q ? pool.filter((x) => hitSearch(x, q, entries)) : pool;
+    BATCH_NAMES = shown.map((x) => x.name);
     const mx = S.batchMax || 5;
+    const picked = BATCH_PICK.size;
+    const rounds = Math.ceil(picked / mx);
     const cnt = tab.querySelector('[data-dna="batchCount"]');
-    if (cnt) {
-        const rounds = Math.ceil(BATCH_PICK.size / mx);
-        cnt.textContent = '已选 ' + BATCH_PICK.size + ' 个' + (BATCH_PICK.size > mx ? (' · 分 ' + rounds + ' 轮') : '');
-    }
-    const mxEl = tab.querySelector('[data-dna="batchMaxInput"]');
-    if (mxEl && document.activeElement !== mxEl) mxEl.value = String(mx);
+    if (cnt) cnt.innerHTML = '<b>' + picked + '</b> / ' + pool.length + ' 个角色'
+        + (picked > mx ? '<span class="dna-batch-cy">分 ' + rounds + ' 轮 · 每轮 ' + mx + ' 个</span>' : (picked ? '<span class="dna-batch-cy">一轮跑完</span>' : ''));
+    const mxEl = tab.querySelector('[data-dna="batchMaxNum"]');
+    if (mxEl) mxEl.textContent = String(mx);
     const runBtn = tab.querySelector('[data-dna="batchRun"]');
-    if (runBtn) runBtn.disabled = !BATCH_PICK.size || batchRunning;
-    const abBtn = tab.querySelector('[data-dna="batchAbort"]');
-    if (abBtn) abBtn.disabled = !batchRunning;
-    box.innerHTML = names.length ? names.map((nm) => {
-        const on = BATCH_PICK.has(nm);
-        const st = batchRecState(entries[nm]);
-        return '<label class="dna-batch-row' + (on ? ' is-on' : '') + '">' +
-            '<input type="checkbox" data-batch-pick="' + esc(nm) + '"' + (on ? ' checked' : '') + '>' +
-            '<span class="dna-batch-nm">' + esc(nm) + '</span>' +
-            '<span class="dna-batch-st ' + st.cls + '">' + esc(st.txt) + '</span>' +
-            '</label>';
-    }).join('') : '<div class="dna-empty">' + (q ? '没有匹配「' + esc(String(BATCH_Q || '').trim()) + '」的档案。' : '本卡档案库还是空的：先在档案库或手动生成里建几条。') + '</div>';
+    if (runBtn) {
+        runBtn.disabled = !picked || batchRunning;
+        const lb = runBtn.querySelector('[data-dna="batchRunLabel"]');
+        if (lb) lb.textContent = batchRunning ? '正在重做…' : (picked ? ('开始重做 ' + picked + ' 个' + (picked > mx ? '（' + rounds + ' 轮）' : '')) : '开始批量重做');
+    }
+    const empty = !shown.length;
+    tab.querySelector('[data-dna="batchEmpty"]') && (tab.querySelector('[data-dna="batchEmpty"]').style.display = empty ? '' : 'none');
+    if (empty) {
+        box.innerHTML = '';
+        const et = tab.querySelector('[data-dna="batchEmptyTxt"]');
+        if (et) et.textContent = q ? ('没有匹配「' + String(BATCH_Q || '').trim() + '」的角色。') : '本卡档案库还是空的：先在档案库或手动生成里建几条档案。';
+    } else {
+        box.innerHTML = batchGroupsOf(shown).map((g) => {
+            const many = g.items.length > 1;
+            return '<div class="dna-batch-grp">' +
+                (many ? '<div class="dna-batch-grp-hd">' + esc(g.base) + '<span>' + g.items.length + ' 个形态</span></div>' : '') +
+                g.items.map((x) => {
+                    const nm = x.name;
+                    const on = BATCH_PICK.has(nm);
+                    const st = batchRecState(entries[nm]);
+                    return '<label class="dna-batch-row' + (on ? ' is-on' : '') + '">' +
+                        '<input type="checkbox" data-batch-pick="' + esc(nm) + '"' + (on ? ' checked' : '') + '>' +
+                        '<span class="dna-batch-nm">' + esc(nm) + '</span>' +
+                        '<span class="dna-batch-st ' + st.cls + '"><i class="fa-solid ' + (st.cls === 'is-full' ? 'fa-circle-check' : (st.cls === 'is-part' ? 'fa-circle-exclamation' : 'fa-circle-minus')) + '"></i>' + esc(st.txt) + '</span>' +
+                        '</label>';
+                }).join('') + '</div>';
+        }).join('');
+    }
     try { fillProfileSelect('batch'); } catch (e) { /* LLM 列表没就绪就先空着 */ }
     try { renderPresetCard('batch'); } catch (e) { /* 同上 */ }
 }
-
 function bindBatchPanel(tab) {
     const once = (el, ev, fn) => {
         if (!el || el.dataset['b' + ev]) return;
@@ -14871,6 +14990,7 @@ function bindBatchPanel(tab) {
         renderBatchPanel();
     });
     once(tab.querySelector('[data-dna="batchAll"]'), 'click', () => {
+        /* 勾的是当前筛选结果：在档案库搜过某人，这里就只全选那一批 */
         BATCH_PICK = new Set(BATCH_NAMES);
         renderBatchPanel();
     });
@@ -14879,7 +14999,8 @@ function bindBatchPanel(tab) {
         renderBatchPanel();
     });
     const search = tab.querySelector('[data-dna="batchSearch"]');
-    if (search) {
+    if (search && !search.dataset.binput) {
+        search.dataset.binput = "1";
         search.addEventListener('input', () => {
             BATCH_Q = String(search.value || '');
             renderBatchPanel();
@@ -14887,20 +15008,119 @@ function bindBatchPanel(tab) {
             if (again && again !== search) { again.value = BATCH_Q; }
         });
     }
-    once(tab.querySelector('[data-dna="batchMaxInput"]'), 'change', (e) => {
-        const v = Math.min(20, Math.max(1, parseInt(e.target.value, 10) || 5));
-        S.batchMax = v; e.target.value = String(v);
+    const setMax = (v) => {
+        S.batchMax = Math.min(20, Math.max(1, v || 5));
         saveSettings(true);
         renderBatchPanel();
-        log('批量重做：每轮改为送 ' + v + ' 个角色');
+    };
+    /* 步进与快捷档：改完当场生效，并记进设置 */
+    (tab.querySelectorAll('[data-batch-step]') || []).forEach((b) => once(b, 'click', () => setMax((S.batchMax || 5) + parseInt(b.getAttribute('data-batch-step'), 10))));
+    (tab.querySelectorAll('[data-batch-quick]') || []).forEach((b) => once(b, 'click', () => {
+        const v = b.getAttribute('data-batch-quick');
+        setMax(v === 'all' ? Math.min(20, Math.max(1, BATCH_PICK.size || 1)) : parseInt(v, 10));
+    }));
+    /* 反选：只在这个页签当前的筛选结果里翻 */
+    once(tab.querySelector('[data-dna="batchClear"]'), 'click', () => {
+        BATCH_Q = '';
+        const el = tab.querySelector('[data-dna="batchSearch"]');
+        if (el) el.value = '';
+        renderBatchPanel();
+    });
+    once(tab.querySelector('[data-dna="batchInvert"]'), 'click', () => {
+        const next = new Set(BATCH_PICK);
+        for (const nm of BATCH_NAMES) { if (next.has(nm)) next.delete(nm); else next.add(nm); }
+        BATCH_PICK = next;
+        renderBatchPanel();
+    });
+    once(tab.querySelector('[data-dna="batchTestPreview"]'), 'click', () => onBatchTestPreview());
+    once(tab.querySelector('[data-dna="batchTestRun"]'), 'click', () => onBatchTestRun());
+    once(tab.querySelector('[data-dna="batchTestClear"]'), 'click', () => {
+        ['batchTestPrompt', 'batchTestResult'].forEach((k) => {
+            const ta = tab.querySelector('[data-dna="' + k + '"]');
+            if (ta) ta.value = '';
+        });
+        const h = tab.querySelector('[data-dna="batchTestHint"]');
+        if (h) h.textContent = '';
+    });
+    once(tab.querySelector('[data-dna="aiReplyBatchCopy"]'), 'click', () => {
+        const ta = tab.querySelector('[data-dna="aiReplyBatch"]');
+        const txt = ta ? String(ta.value || '') : '';
+        if (!txt) { toast('现在没有内容可复制', 'error'); return; }
+        try {
+            navigator.clipboard.writeText(txt).then(() => toast('已复制 AI 回复'), () => { ta.select(); document.execCommand('copy'); toast('已复制 AI 回复'); });
+        } catch (e) { try { ta.select(); document.execCommand('copy'); toast('已复制 AI 回复'); } catch (e2) { toast('复制失败，请手动选中', 'error'); } }
+    });
+    once(tab.querySelector('[data-dna="aiReplyBatchClear"]'), 'click', () => {
+        const ta = tab.querySelector('[data-dna="aiReplyBatch"]');
+        if (ta) ta.value = '';
+        try { setAiReplyState('batch', '待命', ''); } catch (e) { /* 忽略 */ }
     });
     once(tab.querySelector('[data-dna="batchRun"]'), 'click', () => runBatchRefresh());
     once(tab.querySelector('[data-dna="batchAbort"]'), 'click', () => doAbort());
 }
 
-function batchProgHtml(html) {
+function batchProgHtml(html, pct) {
     const el = document.querySelector('#dna-tab [data-dna="batchProg"]');
-    if (el) el.innerHTML = html;
+    if (!el) return;
+    const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+    el.innerHTML = '<div class="dna-batch-track"><div class="dna-batch-fill" style="width:' + p + '%"></div></div>' + html;
+    el.classList.toggle('is-on', !!html);
+}
+
+/* ---------- 测试工具：拿勾选的角色组装一次，不发或发一次都不写档案 ---------- */
+function batchTestPrompt() {
+    const names = BATCH_PICK.size ? [...BATCH_PICK] : BATCH_NAMES.slice(0, Math.min(3, BATCH_NAMES.length));
+    if (!names.length) { toast('先勾角色（或让列表里有角色）再测试', 'error'); return null; }
+    const entries = currentEntries();
+    const per = Math.min(20, Math.max(1, parseInt(S.batchMax, 10) || BATCH_MAX_DEFAULT));
+    const use = names.slice(0, per);
+    const olds = use.map((nm) => ({ name: nm, content: buildContent(entries[nm] || {}, false) }));
+    const text = buildBatchText(use, olds);
+    const pack = { origins: [], olds: [] };
+    const prompt = buildRecordPrompt(text, pack, 'batch');
+    return { prompt, use, per: use.length };
+}
+
+function onBatchTestPreview() {
+    const r = batchTestPrompt();
+    if (!r) return;
+    const ta = document.querySelector('#dna-tab [data-dna="batchTestPrompt"]');
+    if (ta) {
+        const msgs = normalizeMessages(r.prompt);
+        let dump = msgs.map((m, i) => '── [' + (i + 1) + '] ' + (m.role || 'user') + ' ──\n' + String(m.content == null ? '' : m.content)).join('\n\n');
+        try { if (r.prompt && r.prompt.tools && r.prompt.tools.length) dump += '\n\n── tools ──\n' + JSON.stringify(r.prompt.tools, null, 2); } catch (e) { /* 没有 tools 就算了 */ }
+        ta.value = dump;
+    }
+    const h = document.querySelector('#dna-tab [data-dna="batchTestHint"]');
+    if (h) h.textContent = '本轮会送 ' + r.per + ' 个角色：' + r.use.join('、') + ' · 提示词 ' + promptChars(r.prompt) + ' 字 / ' + normalizeMessages(r.prompt).length + ' 条';
+    log('批量重做试组装：' + r.use.join('、') + ' · ' + promptChars(r.prompt) + ' 字');
+    try { openPromptPreview('只组装 · 批量重做', r.prompt, '看这一轮真正发出去的内容'); } catch (e) { /* 弹窗不可用就只填框 */ }
+}
+
+async function onBatchTestRun() {
+    const r = batchTestPrompt();
+    if (!r) return;
+    if (batchRunning) { toast('批量重做正在跑，先等它结束', 'error'); return; }
+    const h = document.querySelector('#dna-tab [data-dna="batchTestHint"]');
+    if (h) h.textContent = '正在发测试请求…（结果不会写进档案库）';
+    try { liveBegin('batch', '批量重做测试 · ' + r.per + ' 个角色'); } catch (e) { /* 忽略 */ }
+    try {
+        const raw = await callSafe(r.prompt, r.prompt, 'batch', undefined, S.replyMaxTokens, (full) => {
+            try { liveDelta('batch', full); } catch (e) { /* 忽略 */ }
+            const ta = document.querySelector('#dna-tab [data-dna="batchTestResult"]');
+            if (ta) ta.value = full;
+        });
+        const ta = document.querySelector('#dna-tab [data-dna="batchTestResult"]');
+        if (ta) ta.value = raw;
+        if (h) h.textContent = '测试完成：' + String(raw || '').length + ' 字。这份没写档案，正式跑才会写。';
+        try { liveEnd('batch', raw); } catch (e) { /* 忽略 */ }
+        log('批量重做测试请求完成：' + String(raw || '').length + ' 字（未写档案）');
+    } catch (e) {
+        const msg = (e && e.message) || String(e);
+        if (h) h.textContent = '测试失败：' + msg;
+        try { liveEnd('batch', '', msg); } catch (e2) { /* 忽略 */ }
+        log('批量重做测试失败：' + msg, 'error');
+    }
 }
 
 /* 真正跑：勾中的名字按「每轮几个」切片，每轮一次请求，结果写回档案 */
@@ -14924,7 +15144,7 @@ async function runBatchRefresh() {
     batchRunning = true;
     setBusy(true, '批量重做中…');
     dnaBanner('批量重做 DNA', 'run');
-    batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 准备中… 共 ' + names.length + ' 个 / ' + rounds.length + ' 轮</div>');
+    batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 准备中… 共 ' + names.length + ' 个角色 / ' + rounds.length + ' 轮</div>', 0);
     /* 这个功能天生就是「更新已有档案」，所以临时打开 updateExisting：
        否则用户在别处关掉了「AI 自动更新档案库」，saveRecord 会把每一条都以 skipped 跳过，
        跑一轮下来一个都没改，看着像没生效。跑完原样恢复，不动用户的设置。 */
@@ -14937,21 +15157,21 @@ async function runBatchRefresh() {
             roundNo++;
             if (abortedNow()) { log('已中断，剩下 ' + (rounds.length - roundNo + 1) + ' 轮没发'); break; }
             log('—— 批量重做 第 ' + roundNo + '/' + rounds.length + ' 轮：' + batch.join('、') + ' ——');
-            batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 第 ' + roundNo + '/' + rounds.length + ' 轮正在跑：' + esc(batch.join('、')) + '</div>');
+            batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 第 ' + roundNo + '/' + rounds.length + ' 轮正在跑：' + esc(batch.join('、')) + '</div>', (doneN / total) * 100);
             const olds = batch.map((nm) => ({ name: nm, content: buildContent(entries[nm] || {}, false) }));
             const text = buildBatchText(batch, olds);
             const pack = { origins: [], olds: [] };
             const prompt = buildRecordPrompt(text, pack, 'batch');
             log('提示词：' + (usePreset ? '批量重做预设「' + activePresetName('batch') + '」' : '插件内置 batchPrompt')
                 + ' · ' + promptChars(prompt) + ' 字 / ' + normalizeMessages(prompt).length + ' 条');
-            try { liveBegin('gen', '批量重做 · 第 ' + roundNo + '/' + rounds.length + ' 轮'); } catch (e) { /* 实时框没就绪就算了 */ }
+            try { liveBegin('batch', '批量重做 · 第 ' + roundNo + '/' + rounds.length + ' 轮'); } catch (e) { /* 实时框没就绪就算了 */ }
             let raw;
             try {
                 raw = await callSafe(prompt, buildRecordPrompt(text, pack, 'batch'), 'batch', undefined,
-                    S.replyMaxTokens, (full) => { try { liveDelta('gen', full); } catch (e2) { /* 忽略 */ } });
-                try { liveEnd('gen', raw); } catch (e2) { /* 忽略 */ }
+                    S.replyMaxTokens, (full) => { try { liveDelta('batch', full); } catch (e2) { /* 忽略 */ } });
+                try { liveEnd('batch', raw); } catch (e2) { /* 忽略 */ }
             } catch (e) {
-                try { liveEnd('gen', '', (e && e.message) || e); } catch (e2) { /* 忽略 */ }
+                try { liveEnd('batch', '', (e && e.message) || e); } catch (e2) { /* 忽略 */ }
                 log('第 ' + roundNo + ' 轮失败：' + (e && e.message ? e.message : e), 'error');
                 fail += batch.length;
                 continue;   /* 一轮挂了不影响后面几轮 */
@@ -15003,7 +15223,7 @@ async function runBatchRefresh() {
             doneN += batch.length;
             dnaBanner('批量重做中 ' + doneN + '/' + total, 'run');
             batchProgHtml('<div class="dna-batch-prog-hd is-done"><i class="fa-solid fa-circle-check"></i> 进度 ' + doneN + '/' + total
-                + '（已跑完 ' + roundNo + '/' + rounds.length + ' 轮）</div>');
+                + '（已跑完 ' + roundNo + '/' + rounds.length + ' 轮）</div>', (doneN / total) * 100);
             toast('批量重做进度 ' + doneN + '/' + total);
             log('批量重做进度 ' + doneN + '/' + total + '（第 ' + roundNo + '/' + rounds.length + ' 轮完成）');
             try { renderList(); } catch (e) { /* 忽略 */ }
@@ -15011,7 +15231,7 @@ async function runBatchRefresh() {
     } finally {
         S.updateExisting = prevUpdateExisting;
         batchRunning = false;
-        batchProgHtml('<div class="dna-batch-prog-hd ' + (fail ? 'is-bad' : 'is-done') + '"><i class="fa-solid ' + (fail ? 'fa-triangle-exclamation' : 'fa-circle-check') + '"></i> 完成：成功 ' + ok + ' 个' + (fail ? ('，失败/跳过 ' + fail + ' 个') : '') + '（共 ' + total + ' 个）</div>');
+        batchProgHtml('<div class="dna-batch-prog-hd ' + (fail ? 'is-bad' : 'is-done') + '"><i class="fa-solid ' + (fail ? 'fa-triangle-exclamation' : 'fa-circle-check') + '"></i> 完成：成功 ' + ok + ' 个' + (fail ? ('，失败/跳过 ' + fail + ' 个') : '') + '（共 ' + total + ' 个）</div>', fail ? 100 : 100);
         setBusy(false);
         dnaBanner('批量重做完成：成功 ' + ok + ' / 失败 ' + fail, fail ? 'err' : 'ok', 5000);
         toast('批量重做完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
@@ -15055,6 +15275,14 @@ function renderList() {
     }
     const q = String(searchTerm || '').trim().toLowerCase();
     const ordered = q ? allOrdered.filter((x) => hitSearch(x, q, entries)) : allOrdered;
+    /* 把这份「按本名分组、全局置顶、按形态排序」的结果交给批量重做页签：
+       两边共用同一份顺序和同一套搜索语义，档案库里有的一定在重做页里，顺序也一样。 */
+    LIB_VIEW_ORDER = allOrdered;
+    LIB_VIEW_FILTERED = ordered;
+    try {
+        const t = document.querySelector('#dna-tab');
+        if (t && t.dataset.sub === 'batch') renderBatchPanel();
+    } catch (e) { /* 正在渲染档案库，刷不动就算了，切页签时会再刷 */ }
     const names = ordered.map((x) => x.name);
     if (selected && !names.includes(selected)) { selected = null; viewingHist = ''; }
     if (cnt) cnt.textContent = q ? (names.length + ' / ' + allOrdered.length) : String(allOrdered.length);
@@ -16029,7 +16257,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v4.1.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.1.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16226,6 +16454,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.1.1', date: '2026-12-13', changes: [
+        '批量重做页签的角色列表改成跟随档案库：同一份分组顺序（同角色形态挨着、全局角色置顶）、同一套搜索（认名字、别称、同人标签），档案库有的一定在这里有，档案库一有变动这页跟着刷新，并按本名归组显示。',
+        '批量重做页签新增「测试工具」：① 只组装（不请求）把这一轮真正发出去的 messages 与 tools 逐条摊开预览；② 组装 + 发测试请求会真发一次，结果只显示、不写档案。可以先确认预设与字段再正式跑。',
+        '批量重做页签新增自己的「AI 回复（实时）」框（带状态、字数耗时、复制、清空）；此前跑批的实时输出是借用手动生成那一格的，现在归位到本页。',
+        '页面重排：说明块 + 大号计数（已选 N / 总数 · 分几轮）、带图标的搜索框与一键清空、全选这批 / 反选 / 清空勾选、每轮数量改成步进器并加 3 / 5 / 10 / 一轮跑完 快捷档、列表行加悬停与选中态、状态胶囊分色带图标、空状态区分「没筛到」与「库是空的」、进度改成真进度条。',
+        '自动建档的收录门槛改进上下文预设（不再用代码硬拦）：条目一现在要求「姓名里必须有名字或有姓氏」才建档，并把「另一名清瘦外门弟子」「领头那个外门弟子」「一名守卫」「几个弟子」「三名黑衣人」这类列为反例，附判法与「宁可漏掉龙套也不给没名字的人建档案」。手动生成 / 同人库 / 批量重做三份预设未动。'
+    ] },
     { version: '4.1.0', date: '2026-12-13', changes: [
         '批量重做从「借用手动生成那套」升级成独立功能，新开一个「批量重做」页签：勾选列表、每轮数量、上下文预设、LLM 配置、进度全在一页里，档案库那边的勾选框和工具栏撤掉了，入口只剩这一处。',
         '新增专用上下文预设「DNA批量重做版」（8 条）。它自成第四套预设，跟档案库 / 手动生成 / 同人库三套完全分开，导入导出、逐条开关、设为默认、更新内置都支持。字段要求走 {{字段规范}} 与 {{输出格式}} 占位符，以后模板再改字段，这份预设不用动也不会过时。',
@@ -16725,7 +16960,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '4.1.0';
+window.__ST_CHATU8_DNA_VERSION__ = '4.1.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

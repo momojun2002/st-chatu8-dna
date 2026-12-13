@@ -159,7 +159,8 @@ const DEFAULTS = {
     genEntries: [],            // 勾选的条目：st 存 '书::uid'，chatu8 存条目名
     genChars: [],              // 勾选的智绘姬「角色管理」角色预设名
     genOutfits: [],            // 勾选的智绘姬「服装」服装预设名
-    dnaTemplate: '',           // 当前用的档案模板名（'' = 内置默认模板）
+    dnaTemplate: '',           // 当前用的档案模板名（'' = 内置默认模板，也就是最新的十七字段版）
+    tplSeedVer: '',            // 内置模板结构版本装过没有：老用户升级时用来判断要不要自动切模板 + 提示
     dnaTemplates: {},          // 导入的档案模板：{ 模板名: { fields, rules, format, importedAt } }（全卡共用）
     dnaTemplatesByCard: {},    // 每个角色卡 / 会话各用哪份模板：{ cardKey: 模板名 }（'' = 默认模板）
     dnaTplLock: {},            // 模板锁：{ cardKey: true }。锁住的卡固定用自己那份模板，下拉框不能改
@@ -1621,10 +1622,10 @@ function restoreChatu8RegexUI(scene) {
    两样都从那边原样读，这里不再自己写一份。 */
 /* 档案字段：与「重要角色表」的列一一对应（row_id 是表格行号，不进档案内容）。
    这个数组同时决定写入顺序、复制顺序和详情里的展示顺序。 */
-const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '核心DNA', '服装DNA', '本名', '外貌串', '服装串'];
+const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '本名', '上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
 
 const FIELD_RULES = [
-    "只输出这 12 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 核心DNA / 服装DNA / 本名 / 外貌串 / 服装串，",
+    "只输出这 17 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 头部DNA / 上半身DNA / 下半身DNA / 上半身服装 / 下半身服装 / 本名 / 上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串，",
     "一个都不许少，也不许自己增加别的字段（不要性格、身份、关系、能力、好感度这类）。",
     "允许留空的是「别称」：正文没提到小名外号就写空字符串，但这个键必须存在。",
     "「同人标签」也必须有值：判断得出出处就写「作品tag, 角色tag」，原创角色或判不出来的整栏写「无」，不许留空。",
@@ -1664,7 +1665,7 @@ const FIELD_RULES = [
     "  身高：<数值> cm；胸围：<数值> cm；腰围：<数值> cm；臀围：<数值> cm；胸型：<稳定胸型描述>。",
     "尖括号要换成具体数值，不许只写「三围」或一串没标含义的数字；正文没给就按种族、年龄段、体型一次性合理补全，",
     "并在该项后注明「（设定补全）」，之后锁定。胸围是围度，不能用罩杯或胸部大小代替。",
-    "这里写自然语言的概览即可；同一批信息在核心DNA里还要按结构化字段再写一遍，两边要一致：",
+    "这里写自然语言的概览即可；同一批信息在头部DNA、上半身DNA、下半身DNA里还要按结构化字段再写一遍，两边要一致：",
     "身高对应「身高/相对身高」，胸围对应「胸部」，腰围臀围对应「身材比例（肩/腰/胯/臀/腿）」，胸型对应「固定胸型」。",
     "",
     "【当前衣着/装扮】用中文自然语言完整列出当前全部衣物及每件的实际状态。",
@@ -1672,55 +1673,76 @@ const FIELD_RULES = [
     "正文省略的贴身衣物与鞋袜要依据人物、时代、场景、外层服装和整体配色一次性合理补全并锁定。",
     "状态措辞只用这几个词：正常穿着/敞开/部分敞开/解扣/卷袖/束入/掀起/半脱/暂时脱下/湿透/临时透明/破损/沾污/缺失。",
     "",
-    "【核心DNA】固定 29 个字段 + 末尾「当前发型」快照，共 30 项，顺序不可调换、不可省略。",
+    "【头部DNA】固定 24 个字段 + 末尾「当前发型」快照，共 25 项，顺序不可调换、不可省略。",
     "格式为：中文字段名{英文内容}; 下一字段{……};",
     "⚠️ 硬性要求：花括号 { } 里只能出现英文单词、英文短语或英文标签，一个中文字符都不许有，也不许出现全角标点。",
     "   正确：发色{silver hair}; 前发/刘海{blunt bangs}; 当前发型{same as initial};",
     "   错误：发色{银发}; 前发/刘海{齐刘海}; 当前发型{同初始};",
     "   —— 中文字段名在花括号外面，花括号里面一律英文，这是固定写法。",
-    "顺序：发色;发色细节;前发/刘海;主发型;发长;鬓发/侧发;顶部/后部特征;发质;发饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;眉毛;睫毛;鼻型;唇型;面部印象;永久面部标记及位置;体型（含肌肉特征）;身材比例（肩/腰/胯/臀/腿）;胸部;固定胸型;肤色;年龄;身体标记及位置;身高/相对身高;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
+    "顺序：发色;发色细节;前发/刘海;主发型;发长;鬓发/侧发;顶部/后部特征;发质;发饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;脸部轮廓细节;眉毛;睫毛;鼻型;唇型;面部印象;永久面部标记及位置;肤色;年龄;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
     "规则：",
     "- {none} 只表示「已确认不存在或确实不适用」，不能因为正文没写就写 none。",
     "- 正文没写的外貌关键项，要依据人物种族、年龄段、身份、性格、时代、整体设计一次性合理补全并锁定。",
     "- 禁止出现 unknown、「未明确」「待定」「可能」这类占位。",
     "- 前发/刘海必须写明具体结构、分缝、方向、长度或遮眼关系，例如 blunt bangs、curtain bangs、swept bangs、hair pulled back、hair slicked back；禁止只写 bangs / fringe / no bangs。",
-    "- 肌肉并入「体型（含肌肉特征）」；永久标记必须写位置。",
+    "- 脸型与脸部轮廓细节分开写：脸型给整体形状（oval face / round face / square face），脸部轮廓细节写颧骨、下颌线、下巴这些具体结构，两栏不许重复同一件事。",
+    "- 永久面部标记必须写位置。",
     "- 当前发型未变化就写：当前发型{same as initial};",
     "",
-    "【服装DNA】按 17 个槽位顺序逐件记录，格式为：中文槽位名{英文内容};",
+    "【上半身DNA】固定 11 个字段，顺序不可调换、不可省略，格式与花括号规则同【头部DNA】。",
+    "顺序：体型（含肌肉特征）;肩部;手臂;手部;胸部;固定胸型;颈部;背部;身高/相对身高;身体标记及位置;非人部位（类型/数量/颜色/位置）",
+    "规则：",
+    "- 肌肉信息只写进「体型（含肌肉特征）」，不另设肌肉量字段。",
+    "- 胸围、腰围、臀围这些数值留在「外貌特征」，这里只写可复用的稳定英文 Tag（胸部、固定胸型）。",
+    "- 身高数值同时保存在「外貌特征」，这里写与之相容的标准 Tag 或清晰英文短语。",
+    "- 上下半身都适用的特征（例如覆盖全身的纹身）写在位置最明确的那一栏，另一栏写 {none}，不许两栏各写一半。",
+    "",
+    "【下半身DNA】固定 7 个字段，顺序不可调换、不可省略，格式与花括号规则同【头部DNA】。",
+    "顺序：腰腹;身材比例（肩/腰/胯/臀/腿）;臀部;腿部;足部;身体标记及位置;非人部位（类型/数量/颜色/位置）",
+    "规则：",
+    "- 「身材比例（肩/腰/胯/臀/腿）」记录有辨识度的稳定比例特征，与「外貌特征」里记录的腰围、臀围保持一致；数值保留在「外貌特征」。",
+    "- 腿部只写稳定形态（粗细、笔直程度、肌肉线条），站姿与当帧受力不写进来。",
+    "",
+    "【上半身服装】按 11 个槽位顺序逐件记录，格式为：中文槽位名{英文内容};",
     "⚠️ 花括号里同样只能写英文，一个中文字符都不许有，六项的键名也用英文。",
     "   正确：上身外层{style:hoodie | color:black | length/structure:cropped | material:cotton | pattern/details:plain | default state:worn normally};",
     "   错误：上身外层{黑色卫衣}; 上身外层{款式/子型:卫衣 | 颜色:黑色};",
-    "顺序：妆容;唇妆;内衣上身;内衣下身;上身内层;上身外层;下身主层;连体;腿部穿着;腿部可见状态;足部;头部;颈部;手腕手部;腰部;眼部;耳部",
+    "顺序：妆容;唇妆;内衣上身;上身内层;上身外层;连体;头部;颈部;手腕手部;眼部;耳部",
     "规则：",
     "- 每件真实衣物写全六项（键名和值都用英文）：style:___ | color:___ | length/structure:___ | material:___ | pattern/details:___ | default state:___",
-    "- 同一个槽位有多件衣物时写成 槽位名1、槽位名2，每件各占一个花括号；连衣裙、长袍等连体衣物只在「连体」记一次。",
+    "- 同一个槽位有多件衣物时写成 槽位名1、槽位名2，每件各占一个花括号；连衣裙、长袍等连体衣物只在「连体」记一次，记在这一栏。",
     "- 只有经过完整穿搭判断后确认没有该物件，才写 {none}；正文没提的要在不影响设定时合理补全并锁定，不许写 unknown。",
     "- 妆容与唇妆写当前实际视觉，素颜写 no makeup、自然唇色写 natural lips。",
-    "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
+    "- 「头部」槽记帽子、发带、头纱这类当前实际戴着的穿戴物；头部DNA 的「发饰」记角色默认身份资料，两处分工不同，不要互相抄。",
     "- 决定角色辨识度的配饰在槽位值末尾加【签名件】。",
     "",
-    "【本名】非必填，按形态状态判定：",
-    "- 无形态的普通角色（姓名里没有「·」也没有标记）：本名 = 姓名原文。",
-    "- 姓名带 [当前] 的形态：本名 = 去掉形态名和标记后的原始姓名（「艾莉丝·暗堕态[当前]」→「艾莉丝」）。",
-    "- 姓名带 [非当前] 或 [永久封印]：本名留空（输出空字符串）。",
-    "- 同一个本名在整批输出里最多只出现在一条上。",
+    "【下半身服装】按 6 个槽位顺序逐件记录，格式与六项规则同【上半身服装】。",
+    "顺序：内衣下身;下身主层;腿部穿着;腿部可见状态;足部;腰部",
+    "规则：",
+    "- 连衣裙、长袍的下摆已经在上半身服装的「连体」记过，这一栏不重复记，下身主层写 {same as 连体}。",
+    "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
+    "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
     "",
-    "【外貌串】由核心DNA拼装好的完整外貌生图提示词，供生图逐字复制，禁止生图时重新拼装。",
-    "固定前缀逐字为「这是生图的外貌提示词：」，冒号后紧跟拼装结果，前缀一个字都不许改。",
-    "- 按核心DNA字段顺序拼装，只保留英文Tag与中文精确短语，逗号分隔，串首带性别前缀（girl / boy）；",
+    "【上半身外貌串】由头部DNA + 上半身DNA 拼装好的上半身外貌生图提示词，供生图逐字复制，禁止生图时重新拼装。",
+    "固定前缀逐字为「这是生图的上半身外貌提示词：」，冒号后紧跟拼装结果，前缀一个字都不许改。",
+    "- 先头部DNA、再上半身DNA，按各自字段顺序拼装，只保留英文Tag与中文精确短语，逗号分隔，串首带性别前缀（girl / boy）；",
     "  {none} 的字段跳过；当前发型{同初始}不追加，临时发型把对应Tag追加在串末。",
     "- 瞳色写当前可见的瞳色：戴美瞳写美瞳颜色，不写被遮住的真实瞳色。",
     "- 禁止候选同义词并列、自造复合词、遗漏任何已记录的字段。",
     "",
-    "【服装串】由服装DNA拼装好的完整服装生图提示词，同样逐字复制，禁止重新拼装。",
-    "固定前缀逐字为「这是生图的服装提示词：」，冒号后紧跟拼装结果。",
-    "- 17 个槽位逐件组装，每件取 款式/子型 + 颜色 + 长度/结构 + 材质 + 图案/标志细节，全部逐件列出，逗号分隔。",
-    "- 不含内衣上身、内衣下身、腿部可见状态、眼部槽位；妆容/唇妆有实际值才写，素颜与自然唇色不写。",
+    "【下半身外貌串】由下半身DNA 拼装好的下半身外貌生图提示词，前缀逐字为「这是生图的下半身外貌提示词：」，拼装规则同上半身外貌串。",
+    "",
+    "【上半身服装串】由上半身服装拼装好的上半身服装生图提示词，前缀逐字为「这是生图的上半身服装提示词：」。",
+    "- 11 个槽位逐件组装，每件取 款式/子型 + 颜色 + 长度/结构 + 材质 + 图案/标志细节，全部逐件列出，逗号分隔。",
+    "- 串首必须先写头部描写：发色、主发型、发长、发饰、瞳色、脸型按头部DNA 的实际值拼进来（这几项决定上半身识别度），再写服装。",
+    "- 不含内衣上身、眼部槽位；妆容/唇妆有实际值才写，素颜与自然唇色不写。",
     "- 不含任何临时状态（敞开/湿透等）；【签名件】标注不进入串。",
     "",
-    "【两串与DNA的同步】core_dna 或 clothing_dna 有任何更新，必须同步完整重写对应串；两串与核心DNA、服装DNA逐项一致，缺一项视为作废。",
-    "旧档案缺这两串时，按现有核心DNA、服装DNA一次性拼装补齐后锁定。"
+    "【下半身服装串】由下半身服装拼装好的下半身服装生图提示词，前缀逐字为「这是生图的下半身服装提示词：」，组装规则同上半身服装串，但不写头部描写。",
+    "",
+    "【四串与分部位DNA的同步】头部DNA、上半身DNA、下半身DNA、上半身服装、下半身服装任何一项有更新，必须同步完整重写对应串：",
+    "上半身外貌串对应头部DNA + 上半身DNA，下半身外貌串对应下半身DNA，上半身服装串对应头部DNA + 上半身服装，下半身服装串对应下半身服装，逐项一致，缺一项视为作废。",
+    "旧档案缺这四串、或只有旧的「外貌串 / 服装串」时，按现有分部位DNA、分部位服装一次性拼装补齐后锁定。"
 ];
 
 function batchPrompt(text, pack, framed = false) {
@@ -1819,8 +1841,8 @@ const COLLECT_RULES = [
 
 const JSON_TEMPLATE = [
     '[',
-    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","核心DNA":"…","服装DNA":"…","本名":"甲","外貌串":"这是生图的外貌提示词：girl, …","服装串":"这是生图的服装提示词：…"},',
-    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","核心DNA":"…","服装DNA":"…","本名":"乙","外貌串":"这是生图的外貌提示词：boy, …","服装串":"这是生图的服装提示词：…"}',
+    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"甲","上半身外貌串":"这是生图的上半身外貌提示词：girl, …","下半身外貌串":"这是生图的下半身外貌提示词：girl, …","上半身服装串":"这是生图的上半身服装提示词：girl, silver hair, …","下半身服装串":"这是生图的下半身服装提示词：…"},',
+    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"乙","上半身外貌串":"这是生图的上半身外貌提示词：boy, …","下半身外貌串":"这是生图的下半身外貌提示词：boy, …","上半身服装串":"这是生图的上半身服装提示词：boy, …","下半身服装串":"这是生图的下半身服装提示词：…"}',
     ']'
 ].join('\n');
 
@@ -2356,7 +2378,7 @@ function assemblePresetMessages(text, pack, scope) {
     }
     if (pack && !used.has('{{旧档案}}') && pack.olds && pack.olds.length) {
         tail.push('【这些角色上次记录的档案】');
-        tail.push('这些角色档案库里已经有了。正文里出现它们时按当前剧情增量更新，姓名、别称、核心DNA、服装DNA 原样沿用，不要新建同名档案。');
+        tail.push('这些角色档案库里已经有了。正文里出现它们时按当前剧情增量更新，姓名、别称、头部DNA、上半身DNA、下半身DNA、上半身服装、下半身服装 原样沿用，不要新建同名档案。');
         tail.push(pack.olds.map((o) => '—— ' + o.name + ' ——\n' + o.content).join('\n\n'));
     }
     if (!used.has('{{正文}}')) {
@@ -2602,6 +2624,10 @@ function removePreset(scope) {
 /* ------------------------- 内置默认预设 ------------------------- */
 /* 档案库那份：读剧情正文检索人物生成 DNA（纯 ASCII 文件名，避免解压后中文名取不到） */
 const DEFAULT_PRESET_FILE = 'presets/st_chatu8_lib_storytext_9fields_v4.json';
+/* 分部位版：核心DNA 拆成头部/上半身/下半身、服装DNA 拆成上下半身、两串拆成四串。
+   旧的那份继续留着一起装 —— 想用回十二段老预设随时能在下拉里选到。 */
+const DEFAULT_PRESET_FILE_V2 = 'presets/st_chatu8_lib_storytext_9fields_v5.json';
+const DEFAULT_PRESET_NAME_V2 = 'DNA档案记录版 · 分部位版';
 const DEFAULT_PRESET_NAME = 'DNA档案记录版';
 /* 上一版内置预设的名字：装新版时自动退场，免得库里堆两份 */
 /* 装新版时自动退场（只删插件自己装的，用户自己导入的同名预设不动）：
@@ -2615,9 +2641,13 @@ const LEGACY_PRESET_NAMES = [
 ];
 /* 手动生成那份：读世界书条目 / 角色管理设定，不读剧情正文 */
 const DEFAULT_GEN_PRESET_FILE = 'presets/st_chatu8_gen_worldbook_chars_v3.json';   // 纯 ASCII 文件名，避免解压后中文名取不到
+const DEFAULT_GEN_PRESET_FILE_V2 = 'presets/st_chatu8_gen_worldbook_chars_v4.json';
+const DEFAULT_GEN_PRESET_NAME_V2 = '昆仑DNA建档版 · 世界书角色 · 分部位版';
 const DEFAULT_GEN_PRESET_NAME = '昆仑DNA建档版 · 世界书角色';
 /* 同人资料库 / 按世界书生成：这两页共用一份上下文预设（内置一份同人版） */
 const DEFAULT_RANOBE_PRESET_FILE = 'presets/st_chatu8_ranobe_fanfic_v1.json';
+const DEFAULT_RANOBE_PRESET_FILE_V2 = 'presets/st_chatu8_ranobe_fanfic_v2.json';
+const DEFAULT_RANOBE_PRESET_NAME_V2 = '昆仑DNA同人档案记录版 · 分部位版';
 const DEFAULT_RANOBE_PRESET_NAME = '昆仑DNA同人档案记录版';
 /* 内置同人库：以前是插件自带的 data/ranobe_categories.zip（10 MB / 9332 个分类 json），
    点「重载内置库」要整包解压，又慢又占内存。现在改成按清单从远程资料库分片下载：
@@ -2628,24 +2658,111 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v3.7.5';
+const BUILTIN_PRESET_VER = 'v4.0.0';
 
+/* 内置档案模板的结构版本。
+   动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
+   并弹一条 10 秒的横幅提醒去切上下文预设。新装的用户本来就是这份，不打扰。
+   —— 内置默认模板（dnaTemplate = ''）永远等于最新版，所以新装的人不需要任何迁移。 */
+const TPL_SEED_VER = 'v4.0.0';
+
+/* 升级提示浮层：横幅是单行 + 省略号，长文案会被截断，所以这条用独立的多行浮层，
+   挂 10 秒自动收起来，也能点右上角 × 手动关掉。 */
+let upgradeTipTimer = 0;
+function hideUpgradeTip() {
+    if (upgradeTipTimer) { clearTimeout(upgradeTipTimer); upgradeTipTimer = 0; }
+    const el = document.getElementById('dna-upgrade-tip');
+    if (el) el.classList.remove('is-on');
+}
+function showUpgradeTip(text, ms) {
+    let el = document.getElementById('dna-upgrade-tip');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'dna-upgrade-tip';
+        el.className = 'dna-upgrade-tip';
+        el.innerHTML = '<span class="dna-upgrade-tip-body"></span>'
+            + '<button type="button" class="dna-upgrade-tip-x" title="关闭">×</button>';
+        const x = el.querySelector('.dna-upgrade-tip-x');
+        if (x) x.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); hideUpgradeTip(); });
+        document.body.appendChild(el);
+    }
+    const body = el.querySelector('.dna-upgrade-tip-body');
+    if (body) body.textContent = String(text || '');
+    el.classList.add('is-on');
+    if (upgradeTipTimer) clearTimeout(upgradeTipTimer);
+    upgradeTipTimer = setTimeout(hideUpgradeTip, ms || 10000);
+}
+
+/* 老用户升级：把还在用旧字段模板的人自动切到最新的内置默认模板，并提醒切上下文预设。
+   返回 true 表示这次做过升级处理（弹了提示）。 */
+function upgradeTemplateOnce() {
+    if (S.tplSeedVer === TPL_SEED_VER) return false;
+    /* 判断是不是老用户：有档案、或存过自定义模板、或正在用某个模板。
+       三样都空 = 刚装的，本来就在用最新模板，不用提示也不用迁移。 */
+    const hasRecords = Object.keys(S.records || {}).some((k) => {
+        const b = S.records[k];
+        return b && b.entries && Object.keys(b.entries).length > 0;
+    });
+    const hasTpl = Object.keys(S.dnaTemplates || {}).length > 0;
+    const isVeteran = hasRecords || hasTpl || !!S.dnaTemplate;
+    S.tplSeedVer = TPL_SEED_VER;
+    if (!isVeteran) { saveSettings(true); return false; }
+
+    /* 老用户：当前选的模板字段数跟内置默认模板对不上（＝还是旧的十二字段那套）就自动切过来。
+       自定义模板本身不删，只是不再选中，用户想切回去随时能在下拉里选到。 */
+    let switchedFrom = '';
+    if (S.dnaTemplate) {
+        const t = (S.dnaTemplates || {})[S.dnaTemplate];
+        const cnt = t && Array.isArray(t.fields) ? t.fields.length : 0;
+        if (cnt !== DNA_FIELDS.length) { switchedFrom = S.dnaTemplate; S.dnaTemplate = ''; }
+    }
+    saveSettings(true);
+    if (switchedFrom) log('档案模板已自动切到最新内置模板（原来的「' + switchedFrom + '」保留在模板下拉里，随时可以切回去）');
+    log('内置模板结构已升级到 ' + TPL_SEED_VER + '（' + DNA_FIELDS.length + ' 字段：核心DNA 拆成头部/上半身/下半身、服装拆成上下半身、两串拆成四串）');
+
+    /* 悬浮提示条挂 10 秒：模板已经自动切好了，但上下文预设是另一套选择，得用户自己切 */
+    const tip = '档案模板已更新到最新版（'
+        + DNA_FIELDS.length + ' 字段 · 分部位），已自动切换。'
+        + '上下文预设请到「上下文预设」切到名字带「· 分部位版」的那份，否则 AI 还会按旧字段输出；'
+        + '旧档案可在档案库勾选后点「批量重做」按新模板补齐。';
+    /* 等 1.5 秒再弹：启动瞬间面板还在挂载，太早弹用户可能正看着别的地方 */
+    setTimeout(() => {
+        try { showUpgradeTip(tip, 10000); } catch (e) { /* 浮层起不来不影响功能 */ }
+    }, 1500);
+    return true;
+}
+
+
+/* 把一份内置预设文件读出来装进指定的预设库。返回装进去的预设名数组。
+   新旧两份内置预设都走这里：装新版不会顶掉旧版，两个名字各占一个位置，下拉里都能选。 */
+async function seedPresetFileInto(file, bag, tag) {
+    try {
+        const url = new URL(file, import.meta.url).toString();
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (!res.ok) { log(tag + '读取失败：HTTP ' + res.status, 'error'); return []; }
+        const data = await res.json();
+        const found = pickPresetsFromFile(data);
+        const names = Object.keys(found);
+        if (!names.length) { log(tag + '里没找到条目', 'error'); return []; }
+        for (const n of names) bag[n] = { entries: found[n], importedAt: Date.now(), source: '内置默认预设' };
+        return names;
+    } catch (e) {
+        log(tag + '读取失败：' + (e && e.message ? e.message : e), 'error');
+        return [];
+    }
+}
 
 /* 装一次内置默认预设。装过就记住（seedPreset），以后就算删掉也不会每次刷新又冒出来 */
 async function ensureDefaultPreset(force) {
     /* 装过同一个版本就不再动；内置预设改版（BUILTIN_PRESET_VER 变了）自动重装一次 */
     if (!force && S.seedPreset === DEFAULT_PRESET_FILE && S.seedPresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const url = new URL(DEFAULT_PRESET_FILE, import.meta.url).toString();
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) { log('内置默认预设读取失败：HTTP ' + res.status, 'error'); return false; }
-        const data = await res.json();
-        const found = pickPresetsFromFile(data);
-        const names = Object.keys(found);
-        if (!names.length) { log('内置默认预设里没找到条目', 'error'); return false; }
-        for (const n of names) {
-            S.presets[n] = { entries: found[n], importedAt: Date.now(), source: '内置默认预设' };
-        }
+        const oldNames = await seedPresetFileInto(DEFAULT_PRESET_FILE, S.presets, '内置默认预设');
+        const newNames = await seedPresetFileInto(DEFAULT_PRESET_FILE_V2, S.presets, '内置分部位版预设');
+        const names = oldNames.concat(newNames);
+        if (!names.length) return false;
+        const found = {};
+        for (const n of names) found[n] = S.presets[n].entries;
         /* 上一版内置预设自动退场（只删我们自己装的，用户自己导入的不动） */
         for (const legacy of LEGACY_PRESET_NAMES) {
             if (names.indexOf(legacy) >= 0) continue;
@@ -2655,7 +2772,7 @@ async function ensureDefaultPreset(force) {
             }
         }
         /* 装内置默认预设这一次，顺手把它切成当前用的那份（只此一次，之后你手动选什么就是什么） */
-        S.presetName = (S.presetName && S.presets[S.presetName]) ? S.presetName : names[0];
+        S.presetName = (S.presetName && S.presets[S.presetName]) ? S.presetName : (newNames[0] || names[0]);
         S.presetEnabled = true;
         S.seedPreset = DEFAULT_PRESET_FILE;
         S.seedPresetVer = BUILTIN_PRESET_VER;
@@ -2697,18 +2814,15 @@ function migrateGenPresets() {
 async function ensureDefaultGenPreset(force) {
     if (!force && S.seedGenPreset === DEFAULT_GEN_PRESET_FILE && S.seedGenPresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const url = new URL(DEFAULT_GEN_PRESET_FILE, import.meta.url).toString();
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) { log('内置手动生成预设读取失败：HTTP ' + res.status, 'error'); return false; }
-        const data = await res.json();
-        const found = pickPresetsFromFile(data);
-        const names = Object.keys(found);
-        if (!names.length) { log('内置手动生成预设里没找到条目', 'error'); return false; }
-        for (const n of names) {
-            S.presetsGen[n] = { entries: found[n], importedAt: Date.now(), source: '内置默认预设' };
-        }
-        /* 装这一次顺手切成当前用的那份，之后你手动选什么就是什么 */
-        S.genPresetName = (S.genPresetName && S.presetsGen[S.genPresetName]) ? S.genPresetName : names[0];
+        const oldNames = await seedPresetFileInto(DEFAULT_GEN_PRESET_FILE, S.presetsGen, '内置手动生成预设');
+        const newNames = await seedPresetFileInto(DEFAULT_GEN_PRESET_FILE_V2, S.presetsGen, '内置手动生成分部位版预设');
+        const names = oldNames.concat(newNames);
+        if (!names.length) return false;
+        const found = {};
+        for (const n of names) found[n] = S.presetsGen[n].entries;
+        /* 装这一次顺手切成当前用的那份，之后你手动选什么就是什么。
+           没有已选时优先落到分部位版（它跟新的十七字段模板对得上；旧十二段版留着备用）。 */
+        S.genPresetName = (S.genPresetName && S.presetsGen[S.genPresetName]) ? S.genPresetName : (newNames[0] || names[0]);
         S.genPresetEnabled = true;
         S.seedGenPreset = DEFAULT_GEN_PRESET_FILE;
         S.seedGenPresetVer = BUILTIN_PRESET_VER;
@@ -2727,17 +2841,13 @@ async function ensureDefaultGenPreset(force) {
 async function ensureDefaultRanobePreset(force) {
     if (!force && S.seedRanobePreset === DEFAULT_RANOBE_PRESET_FILE && S.seedRanobePresetVer === BUILTIN_PRESET_VER) return false;
     try {
-        const url = new URL(DEFAULT_RANOBE_PRESET_FILE, import.meta.url).toString();
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) { log('内置同人预设读取失败：HTTP ' + res.status, 'error'); return false; }
-        const data = await res.json();
-        const found = pickPresetsFromFile(data);
-        const names = Object.keys(found);
-        if (!names.length) { log('内置同人预设里没找到条目', 'error'); return false; }
-        for (const n of names) {
-            S.presetsRanobe[n] = { entries: found[n], importedAt: Date.now(), source: '内置默认预设' };
-        }
-        S.ranobePresetName = (S.ranobePresetName && S.presetsRanobe[S.ranobePresetName]) ? S.ranobePresetName : names[0];
+        const oldNames = await seedPresetFileInto(DEFAULT_RANOBE_PRESET_FILE, S.presetsRanobe, '内置同人预设');
+        const newNames = await seedPresetFileInto(DEFAULT_RANOBE_PRESET_FILE_V2, S.presetsRanobe, '内置同人分部位版预设');
+        const names = oldNames.concat(newNames);
+        if (!names.length) return false;
+        const found = {};
+        for (const n of names) found[n] = S.presetsRanobe[n].entries;
+        S.ranobePresetName = (S.ranobePresetName && S.presetsRanobe[S.ranobePresetName]) ? S.ranobePresetName : (newNames[0] || names[0]);
         S.ranobePresetEnabled = true;
         S.seedRanobePreset = DEFAULT_RANOBE_PRESET_FILE;
         S.seedRanobePresetVer = BUILTIN_PRESET_VER;
@@ -3746,7 +3856,11 @@ function maybeShowDnaNotice() {
 const DNA_PRESET_TARGETS = [
     { scope: 'lib', name: DEFAULT_PRESET_NAME, file: DEFAULT_PRESET_FILE, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
     { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME, file: DEFAULT_GEN_PRESET_FILE, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
-    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME, file: DEFAULT_RANOBE_PRESET_FILE, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' }
+    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME, file: DEFAULT_RANOBE_PRESET_FILE, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' },
+    /* 分部位版：跟上面三份一样检查，六份内置预设全都在「检查我的预设」里过一遍 */
+    { scope: 'lib', name: DEFAULT_PRESET_NAME_V2, file: DEFAULT_PRESET_FILE_V2, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
+    { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME_V2, file: DEFAULT_GEN_PRESET_FILE_V2, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
+    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME_V2, file: DEFAULT_RANOBE_PRESET_FILE_V2, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' }
 ];
 
 /* FNV-1a 32bit：只为判断「跟插件自带那份一不一样」，不是密码学用途 */
@@ -4310,7 +4424,7 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_VERTIP_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_VERTIP_CSS + BATCH_BAR_CSS + UPGRADE_TIP_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
@@ -4514,6 +4628,25 @@ const DNA_MODAL_BTN_CSS = String.raw`
     border-color:rgba(74,144,226,1)
 }
 .dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
+`;
+/* 档案批量重做：勾选框 + 工具栏（dna.css 里有逐字相同的一份） */
+const UPGRADE_TIP_CSS = String.raw`
+/* 升级提示浮层：模板 / 预设换新版时弹一次，10 秒后自己消失，也能手动关（dna.css 里有逐字相同的一份） */
+.dna-upgrade-tip{position:fixed;left:50%;top:16%;transform:translateX(-50%) translateY(-14px);z-index:99999;box-sizing:border-box;max-width:min(92vw,520px);padding:13px 38px 13px 15px;border-radius:12px;border:1px solid var(--st-chatu8-accent-primary,#3b82f6);background:var(--st-chatu8-bg-secondary,#1f2937);color:var(--st-chatu8-text-primary,#f5f5f5);box-shadow:0 12px 36px rgba(0,0,0,.45);font-size:.88rem;line-height:1.6;white-space:normal;word-break:break-word;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.15)}
+.dna-upgrade-tip.is-on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.dna-upgrade-tip .dna-upgrade-tip-body{display:block}
+.dna-upgrade-tip .dna-upgrade-tip-x{position:absolute;top:5px;right:6px;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:1.05rem;line-height:1;cursor:pointer;opacity:.65}
+.dna-upgrade-tip .dna-upgrade-tip-x:hover{opacity:1;background:rgba(128,128,128,.25)}
+`;
+const BATCH_BAR_CSS = String.raw`
+/* 档案批量重做：勾选框 + 工具栏 */
+#st-chatu8-settings #dna-tab .dna-batch-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:0 0 8px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.35));border-radius:8px;background:var(--st-chatu8-bg-tertiary,rgba(128,128,128,.1))}
+#st-chatu8-settings #dna-tab .dna-batch-bar .dna-batch-tip{flex:1 1 240px;min-width:0;font-size:.76rem;opacity:.8;display:flex;align-items:center;gap:5px}
+#st-chatu8-settings #dna-tab .dna-batch-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#st-chatu8-settings #dna-tab .dna-batch-n{font-size:.76rem;opacity:.85;white-space:nowrap;font-variant-numeric:tabular-nums}
+#st-chatu8-settings #dna-tab .dna-batch-preset{max-width:210px;min-width:120px}
+#st-chatu8-settings #dna-tab .dna-item .dna-pick{flex:0 0 auto;align-self:center;margin:0 2px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--st-chatu8-accent-primary,#3b82f6)}
+#st-chatu8-settings #dna-tab .dna-item.dna-item-picked{border-color:var(--st-chatu8-accent-primary,#3b82f6);background:rgba(59,130,246,.1)}
 `;
 const LIB_VERTIP_CSS = String.raw`
 /* 资料库新版本提示条 */
@@ -5298,11 +5431,22 @@ function normalizeProfile(raw, name) {
         '性别/年龄': ['性别/年龄', '性别年龄', '性别', '年龄', 'gender_age', 'gender', 'age'],
         '外貌特征': ['外貌特征', '外貌', '外观', '外貌描述', 'appearance', 'looks'],
         '当前衣着/装扮': ['当前衣着/装扮', '当前衣着', '当前装扮', '衣着', '装扮', '服装', 'current_outfit', 'outfit'],
+        /* 旧字段（核心DNA / 服装DNA / 外貌串 / 服装串）的别名保留着：
+           旧档案里还是这些字段名，详情页与导出要靠它们认回内容，别删。 */
         '核心DNA': ['核心DNA', '核心dna', 'core_dna', 'DNA', '核心基因'],
         '服装DNA': ['服装DNA', '服装dna', 'clothing_dna', '服饰DNA', '衣物DNA'],
+        '头部DNA': ['头部DNA', '头部dna', 'head_dna', 'headDNA', '面部DNA'],
+        '上半身DNA': ['上半身DNA', '上半身dna', 'upper_dna', 'upperbody_dna', '上半身基因'],
+        '下半身DNA': ['下半身DNA', '下半身dna', 'lower_dna', 'lowerbody_dna', '下半身基因'],
+        '上半身服装': ['上半身服装', '上半身衣物', '上装', 'upper_clothing', 'upper_outfit'],
+        '下半身服装': ['下半身服装', '下半身衣物', '下装', 'lower_clothing', 'lower_outfit'],
         '本名': ['本名', '原名', '原始姓名', 'original_name', 'realname'],
         '外貌串': ['外貌串', '外貌提示词', '外貌prompt', 'appearance_prompt', 'appearanceprompt'],
-        '服装串': ['服装串', '服装提示词', '服装prompt', 'outfit_prompt', 'outfitprompt']
+        '服装串': ['服装串', '服装提示词', '服装prompt', 'outfit_prompt', 'outfitprompt'],
+        '上半身外貌串': ['上半身外貌串', '上半身外貌提示词', 'upper_appearance_prompt'],
+        '下半身外貌串': ['下半身外貌串', '下半身外貌提示词', 'lower_appearance_prompt'],
+        '上半身服装串': ['上半身服装串', '上半身服装提示词', 'upper_outfit_prompt'],
+        '下半身服装串': ['下半身服装串', '下半身服装提示词', 'lower_outfit_prompt']
     };
     const out = { '姓名': pick('姓名', 'name', '名字', '角色名', '角色') || name };
     let filled = 0;
@@ -9655,9 +9799,10 @@ function photoEntries() {
     return out;
 }
 
-/* 提示词：先拿给生图用的那两栏（外貌串 / 服装串），没有再退回描述栏 */
-/* 手选：拿档案里的哪几栏拼生图提示词。选择记在设置里，换角色也沿用。 */
-const PHOTO_PICK_DEFAULT = ['外貌串', '服装串'];
+/* 提示词：先拿给生图用的那几栏（分部位的四串），没有再退回描述栏 */
+/* 手选：拿档案里的哪几栏拼生图提示词。选择记在设置里，换角色也沿用。
+   拆成上半身/下半身之后默认四串全要：只取上半身会丢掉腿脚，只取下半身会丢掉脸。 */
+const PHOTO_PICK_DEFAULT = ['上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
 
 function photoPickList() {
     if (!Array.isArray(S.photoPick)) S.photoPick = PHOTO_PICK_DEFAULT.slice();
@@ -9710,8 +9855,9 @@ function photoPromptFor(rec) {
     }
     if (parts.length) return parts.join('，');
     /* 勾的那几栏这个角色恰好都是空的：退回默认规则，别让提示词空着 */
-    const ext = g('外貌串') || g('外貌特征');
-    const wear = g('服装串') || g('当前衣着/装扮');
+    /* 勾的栏全空时的兜底：新四串 → 旧两串（旧档案）→ 自然语言描述栏 */
+    const ext = g('上半身外貌串') || g('下半身外貌串') || g('外貌串') || g('外貌特征');
+    const wear = g('上半身服装串') || g('下半身服装串') || g('服装串') || g('当前衣着/装扮');
     if (ext) parts.push(ext);
     if (wear) parts.push(wear);
     if (!parts.length) {
@@ -10686,7 +10832,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v3.8.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.0.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -12987,7 +13133,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '3.8.1';
+const DNA_VERSION = '4.0.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14082,6 +14228,22 @@ function bindPanel() {
     }
 
     tab.querySelector('[data-dna="list"]').addEventListener('click', (e) => {
+        /* 批量重做的勾选框：勾上/取消勾，不触发「选中这条档案」 */
+        const pickBox = e.target.closest('[data-pick]');
+        if (pickBox) {
+            e.stopPropagation();
+            const nm = pickBox.getAttribute('data-pick');
+            if (pickBox.checked) {
+                if (BATCH_PICK.size >= BATCH_MAX) {
+                    pickBox.checked = false;
+                    toast('一轮最多 ' + BATCH_MAX + ' 个：先取消一个再勾别的', 'error');
+                    return;
+                }
+                BATCH_PICK.add(nm);
+            } else BATCH_PICK.delete(nm);
+            renderList();
+            return;
+        }
         /* 栏位开关按钮不在 .dna-item 里面，必须先单独处理 */
         if (e.target.closest('[data-act="globalToggle"]')) {
             e.stopPropagation();
@@ -14362,7 +14524,10 @@ function dnaItemHtml(x, entries, gMap, selected, opt) {
         if (forced) subBits.push('强制发送');
         if (rec._global) subBits.push('全局');
         if (lk) subBits.push('已锁定');
-        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + '" data-name="' + esc(n) + '">' +
+        const picked = BATCH_PICK.has(n);
+        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + (picked ? ' dna-item-picked' : '') + '" data-name="' + esc(n) + '">' +
+            '<input type="checkbox" class="dna-pick" data-pick="' + esc(n) + '"' + (picked ? ' checked' : '')
+                + ' title="勾上后可以批量重做这条的 DNA（一轮最多 ' + BATCH_MAX + ' 个）">' +
             '<span class="dna-item-main">' +
             '<span class="dna-item-name-row">' +
             '<span class="dna-item-name">' + (lk ? '<i class="fa-solid fa-lock dna-lock-ico"></i>' : '') + nameHtml + aliasHtml + '</span>' +
@@ -14466,6 +14631,170 @@ function dnaGlobalBoxHtml(on, glOrdered, entries, gMap, selected) {
     return '<div class="dna-global-box' + (on ? '' : ' is-off') + '">' + head + body + '</div>';
 }
 
+/* ═══════════ 档案批量重做（勾选 → 每 5 个一轮 → 用手动生成的预设重新生成） ═══════════
+   用途一：某些角色现在的 DNA 不满意，勾上重做一遍。
+   用途二：字段模板改版后（比如核心DNA 拆成头部/上半身/下半身），旧档案没有新字段，
+           勾上批量重做，AI 会按新模板把旧内容搬进新字段、缺的补全。
+   走的是「手动生成」那套预设（S.presetsGen / S.genPresetName），跟档案库那套互不影响。 */
+const BATCH_MAX = 5;              // 一轮最多送几个角色（用户定的上限）
+let BATCH_PICK = new Set();       // 勾中的档案名
+let BATCH_ALL_NAMES = [];         // 当前列表里可勾的全部名字（全选用）
+let batchRunning = false;
+
+function batchPickAll(names, on) {
+    if (!on) { BATCH_PICK.clear(); return 0; }
+    /* 全选只勾前 BATCH_MAX 个：一轮就是 5 个，多勾的会自动留到下一轮，没必要一口气全勾上 */
+    BATCH_PICK = new Set(names.slice(0, BATCH_MAX));
+    return BATCH_PICK.size;
+}
+
+/* 重做时喂给 AI 的那段话：说清楚这是「按新模板重写旧档案」，不是新建 */
+function buildBatchText(names, olds) {
+    const lines = [];
+    lines.push('下面这 ' + names.length + ' 个角色档案库里已经有了，但字段跟当前模板对不上（旧字段要换成新字段）。');
+    lines.push('请按当前模板把这 ' + names.length + ' 个角色**完整重新生成一遍**：');
+    lines.push('· 旧档案里已经写过的资料一个字都不许丢，按语义搬进对应的新字段；');
+    lines.push('· 旧档案没有的新字段，按字段规范补全并锁定，不许留空、不许写「未知」；');
+    lines.push('· 只输出这 ' + names.length + ' 个角色，姓名逐字照抄，不许新增别的角色、不许改名字；');
+    lines.push('· 每个角色都必须是完整档案，不许只写有变化的部分。');
+    lines.push('');
+    lines.push('【旧档案（要按新模板重写）】');
+    for (const o of olds) lines.push('—— ' + o.name + ' ——\n' + o.content);
+    return lines.join('\n');
+}
+
+/* 工具栏：全选 / 全不选 / 已选计数 / 预设选择 / 批量重做 */
+function renderBatchBar(tab, listBox, allNames) {
+    BATCH_ALL_NAMES = allNames;
+    let bar = tab.querySelector('[data-dna="batchBar"]');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'dna-batch-bar';
+        bar.setAttribute('data-dna', 'batchBar');
+        if (listBox && listBox.parentNode) listBox.parentNode.insertBefore(bar, listBox);
+        bar.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-batch]');
+            if (!b) return;
+            e.preventDefault(); e.stopPropagation();
+            const act = b.getAttribute('data-batch');
+            if (act === 'all') { batchPickAll(BATCH_ALL_NAMES, true); renderList(); }
+            else if (act === 'none') { batchPickAll(BATCH_ALL_NAMES, false); renderList(); }
+            else if (act === 'run') runBatchRefresh();
+        });
+        bar.addEventListener('change', (e) => {
+            const sel = e.target.closest('[data-batch="preset"]');
+            if (!sel) return;
+            S.genPresetName = String(sel.value || '');
+            saveSettings(true);
+            log('批量重做用的预设：「' + (S.genPresetName || '（插件内置提示词）') + '」');
+        });
+    }
+    const gens = presetNames('gen');
+    const cur = S.genPresetName && gens.indexOf(S.genPresetName) >= 0 ? S.genPresetName : '';
+    const opts = '<option value="">（插件内置提示词）</option>'
+        + gens.map((nm) => '<option value="' + esc(nm) + '"' + (nm === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('');
+    const cnt = BATCH_PICK.size;
+    bar.innerHTML =
+        '<span class="dna-batch-tip"><i class="fa-solid fa-arrows-rotate"></i> 勾选角色后批量重做 DNA：每 ' + BATCH_MAX + ' 个一轮</span>'
+        + '<span class="dna-batch-acts">'
+        + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="all">全选</button>'
+        + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="none">全不选</button>'
+        + '<span class="dna-batch-n">已选 ' + cnt + ' / ' + BATCH_MAX + '</span>'
+        + '<select class="st-chatu8-select dna-batch-preset" data-batch="preset" title="用「手动生成」那套上下文预设，跟档案库那套互不影响">' + opts + '</select>'
+        + '<button type="button" class="st-chatu8-btn" data-batch="run"' + (cnt ? '' : ' disabled') + ' title="'
+        + (cnt ? ('把这 ' + cnt + ' 个角色按当前模板重新生成一遍') : '先勾上要重做的角色') + '">'
+        + '<i class="fa-solid fa-wand-magic-sparkles"></i>批量重做</button>'
+        + '</span>';
+}
+
+/* 真正跑：勾中的名字按 5 个一轮切片，每轮一次请求，结果写回档案 */
+async function runBatchRefresh() {
+    if (batchRunning) { toast('上一批还在跑，等它跑完'); return; }
+    const names = [...BATCH_PICK];
+    if (!names.length) { toast('先勾要重做的角色', 'error'); return; }
+    if (!S.enabled) { toast('插件已停用，先打开「运行」里的启用插件', 'error'); return; }
+    const entries = currentEntries();
+    const rounds = [];
+    for (let i = 0; i < names.length; i += BATCH_MAX) rounds.push(names.slice(i, i + BATCH_MAX));
+    const usePreset = presetEnabledOf('gen') && presetEntries(undefined, 'gen').length > 0;
+    if (!confirm('要重做 ' + names.length + ' 个角色，分 ' + rounds.length + ' 轮（每轮最多 ' + BATCH_MAX + ' 个，共 ' + rounds.length + ' 次请求）。\n\n'
+        + '用的提示词：「' + (usePreset ? (activePresetName('gen') || '手动生成预设') : '插件内置 batchPrompt') + '」\n'
+        + '旧字段会原样保留，新字段由 AI 补全。继续吗？')) return;
+
+    batchRunning = true;
+    setBusy(true, '批量重做中…');
+    dnaBanner('批量重做 DNA', 'run');
+    /* 这个功能天生就是「更新已有档案」，所以临时打开 updateExisting：
+       否则用户在别处关掉了「AI 自动更新档案库」，saveRecord 会把每一条都以 skipped 跳过，
+       跑一轮下来一个都没改，看着像没生效。跑完原样恢复，不动用户的设置。 */
+    const prevUpdateExisting = S.updateExisting;
+    S.updateExisting = true;
+    let ok = 0, fail = 0, roundNo = 0;
+    try {
+        for (const batch of rounds) {
+            roundNo++;
+            if (abortedNow()) { log('已中断，剩下 ' + (rounds.length - roundNo + 1) + ' 轮没发'); break; }
+            log('—— 批量重做 第 ' + roundNo + '/' + rounds.length + ' 轮：' + batch.join('、') + ' ——');
+            const olds = batch.map((nm) => ({ name: nm, content: buildContent(entries[nm] || {}, false) }));
+            const text = buildBatchText(batch, olds);
+            const pack = { origins: [], olds: [] };
+            const prompt = buildRecordPrompt(text, pack, 'gen');
+            log('提示词：' + (usePreset ? '手动生成预设「' + activePresetName('gen') + '」' : '插件内置 batchPrompt')
+                + ' · ' + promptChars(prompt) + ' 字 / ' + normalizeMessages(prompt).length + ' 条');
+            liveBegin('gen', '批量重做 · 第 ' + roundNo + '/' + rounds.length + ' 轮');
+            let raw;
+            try {
+                raw = await callSafe(prompt, buildRecordPrompt(text, pack, 'gen'), 'gen', undefined,
+                    S.replyMaxTokens, (full) => liveDelta('gen', full));
+                liveEnd('gen', raw);
+            } catch (e) {
+                liveEnd('gen', '', (e && e.message) || e);
+                log('第 ' + roundNo + ' 轮失败：' + (e && e.message ? e.message : e), 'error');
+                fail += batch.length;
+                continue;   /* 一轮挂了不影响后面几轮 */
+            }
+            if (lastProfileTruncated) {
+                appendAiReplyMeta('gen', '被截断，本轮不收录');
+                dnaBanner('第 ' + roundNo + ' 轮被截断，跳过', 'err', 4200);
+                fail += batch.length;
+                continue;
+            }
+            const list = parseProfileList(raw, prompt);
+            if (!list) {
+                appendAiReplyMeta('gen', '解析失败，看原文');
+                log('第 ' + roundNo + ' 轮返回无法解析：' + String(raw || '').slice(0, 300), 'error');
+                fail += batch.length;
+                continue;
+            }
+            appendAiReplyMeta('gen', list.length + ' 份档案');
+            const done = Object.create(null);
+            for (const item of list) {
+                const prof = normalizeProfile(item, item && item['姓名']);
+                if (!prof || !String(prof['姓名'] || '').trim()) { fail++; continue; }
+                const nm = String(prof['姓名']).trim();
+                if (done[nm]) continue;
+                done[nm] = 1;
+                try {
+                    const res = saveProfile(prof, '批量重做');
+                    if (res.locked) { fail++; log('「' + nm + '」已锁定，跳过'); }
+                    else { ok++; log('「' + nm + '」已按当前模板重写' + (res.updated ? '（更新）' : '（新建）')); }
+                } catch (e) { fail++; log('「' + nm + '」写档案失败：' + (e && e.message ? e.message : e), 'error'); }
+            }
+            BATCH_PICK = new Set(BATCH_PICK);
+            for (const nm of batch) BATCH_PICK.delete(nm);   /* 重做完的从勾选里摘掉 */
+            try { renderList(); } catch (e) { /* 忽略 */ }
+        }
+    } finally {
+        S.updateExisting = prevUpdateExisting;
+        batchRunning = false;
+        setBusy(false);
+        dnaBanner('批量重做完成：成功 ' + ok + ' / 失败 ' + fail, fail ? 'err' : 'ok', 5000);
+        toast('批量重做完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
+        log('批量重做结束：成功 ' + ok + ' 个，失败 ' + fail + ' 个');
+        try { renderList(); } catch (e) { /* 忽略 */ }
+    }
+}
+
 function renderList() {
     /* 详情区的历史存档区靠注入的兜底样式，dna.css 被缓存时也不至于挤歪 */
     try { ensurePresetEntryStyle(); } catch (e) { /* 忽略 */ }
@@ -14536,6 +14865,8 @@ function renderList() {
                  : '本卡还没有自己的档案。点「立即记录」或等自动记录攒几条；也可以点上面全局角色右边的克隆图标，把它复制进来。')
             + '</div>';
     }
+    /* 批量重做工具栏放在列表上方（不在滚动区里，滚多远都点得到） */
+    try { renderBatchBar(tab, listBox, allOrdered.map((x) => x.name)); } catch (e) { /* 忽略 */ }
     listBox.innerHTML = listHtml;
     if (detail) { detail.style.display = 'none'; detail.innerHTML = ''; }
     const sp0 = tab.querySelector('.dna-split');
@@ -15453,6 +15784,7 @@ function boot() {
         .then(() => ensureDefaultGenPreset())
         .then(() => ensureDefaultRanobePreset())
         .then(() => { try { migrateGenPresets(); } catch (e) { /* 迁移失败不影响使用 */ } })
+        .then(() => { try { upgradeTemplateOnce(); } catch (e) { log('模板升级检查失败：' + (e && e.message ? e.message : e), 'error'); } })
         .then(() => {
             try { renderPresetCard('lib'); renderPresetCard('gen'); renderPresetCard('ranobe'); } catch (e) { /* 页签还没挂上就算了，fill() 会再渲染 */ }
         })
@@ -15473,7 +15805,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v3.8.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.0.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -15670,6 +16002,12 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.0.0', date: '2026-12-13', changes: [
+        '档案模板改成 17 字段：核心DNA 拆成「头部DNA / 上半身DNA / 下半身DNA」（头部专门记录脸型、脸部轮廓细节、发型、发色、发饰这些），服装DNA 拆成「上半身服装 / 下半身服装」，外貌串 / 服装串 拆成四个串——上半身服装串里带上了头部描写。',
+        '三份内置上下文预设各新增一份「· 分部位版」，旧的十二段版原样保留，六份一起装、随时能切；没有已选预设时默认落在分部位版。',
+        '档案库新增批量重做：角色列表可以勾选（支持全选，一轮最多 5 个），点「批量重做」就按当前模板把选中的角色重新生成一遍 DNA，每 5 个一轮依次跑，用「手动生成」那套上下文预设（可切换）。旧字段原样保留，新字段由 AI 补全——正好用来把老档案补成新模板。',
+        '升级时自动把还在用旧字段模板的人切到最新内置模板（旧自定义模板保留，随时能切回去），并弹一条 10 秒的提示，提醒去切「· 分部位版」上下文预设。新装的用户默认就是最新模板，不弹提示。'
+    ] },
     { version: '3.8.1', date: '2026-12-12', changes: ['修复：「发送数据」组头的常驻 / 触发 / 实时三个小按钮发白——它们共用的胶囊样式从来没定义过，按钮退回浏览器默认外观了。', '条目行里的常驻 / 触发两个胶囊一并修好；实时开关打开时仍是蓝色，尺寸都没变。'] },
     { version: '3.8.0', date: '2026-12-12', changes: ['优化：手动生成「① 按世界书条目生成」的条目列表改为每页 20 条，世界书上千条时打开面板不再卡。', '翻页条放在列表框下方；换世界书或改搜索词自动回到第 1 页，翻页后列表滚回顶部。'] },
     { version: '3.7.9', date: '2026-12-12', changes: ['修复：全局角色被 AI 更新一次后就从「全局角色」栏位里消失，再点小地球却提示「全局库里已经有同名角色」——重建档案时把全局标记丢了。', '修复：回档、导入覆盖同一条全局角色也会把全局标记弄丢。', '新增：打开档案库自动认回被旧版本弄丢全局标记的档案，不用重新设为全局。'] },
@@ -16146,7 +16484,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '3.8.1';
+window.__ST_CHATU8_DNA_VERSION__ = '4.0.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

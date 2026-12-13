@@ -4335,3 +4335,19 @@ dialog.dna-modal-mask::backdrop {
     transition:background-color .14s
 }
 #st-chatu8-settings #dna-tab .dna-vertip-btn:hover{background:rgba(74,144,226,1)}
+
+/* 档案批量重做：勾选框 + 工具栏 */
+#st-chatu8-settings #dna-tab .dna-batch-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:0 0 8px;border:1px solid var(--st-chatu8-border-color,rgba(128,128,128,.35));border-radius:8px;background:var(--st-chatu8-bg-tertiary,rgba(128,128,128,.1))}
+#st-chatu8-settings #dna-tab .dna-batch-bar .dna-batch-tip{flex:1 1 240px;min-width:0;font-size:.76rem;opacity:.8;display:flex;align-items:center;gap:5px}
+#st-chatu8-settings #dna-tab .dna-batch-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#st-chatu8-settings #dna-tab .dna-batch-n{font-size:.76rem;opacity:.85;white-space:nowrap;font-variant-numeric:tabular-nums}
+#st-chatu8-settings #dna-tab .dna-batch-preset{max-width:210px;min-width:120px}
+#st-chatu8-settings #dna-tab .dna-item .dna-pick{flex:0 0 auto;align-self:center;margin:0 2px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--st-chatu8-accent-primary,#3b82f6)}
+#st-chatu8-settings #dna-tab .dna-item.dna-item-picked{border-color:var(--st-chatu8-accent-primary,#3b82f6);background:rgba(59,130,246,.1)}
+
+/* 升级提示浮层：模板 / 预设换新版时弹一次，10 秒后自己消失，也能手动关（dna.css 里有逐字相同的一份） */
+.dna-upgrade-tip{position:fixed;left:50%;top:16%;transform:translateX(-50%) translateY(-14px);z-index:99999;box-sizing:border-box;max-width:min(92vw,520px);padding:13px 38px 13px 15px;border-radius:12px;border:1px solid var(--st-chatu8-accent-primary,#3b82f6);background:var(--st-chatu8-bg-secondary,#1f2937);color:var(--st-chatu8-text-primary,#f5f5f5);box-shadow:0 12px 36px rgba(0,0,0,.45);font-size:.88rem;line-height:1.6;white-space:normal;word-break:break-word;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.15)}
+.dna-upgrade-tip.is-on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.dna-upgrade-tip .dna-upgrade-tip-body{display:block}
+.dna-upgrade-tip .dna-upgrade-tip-x{position:absolute;top:5px;right:6px;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:1.05rem;line-height:1;cursor:pointer;opacity:.65}
+.dna-upgrade-tip .dna-upgrade-tip-x:hover{opacity:1;background:rgba(128,128,128,.25)}

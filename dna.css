@@ -4351,3 +4351,23 @@ dialog.dna-modal-mask::backdrop {
 .dna-upgrade-tip .dna-upgrade-tip-body{display:block}
 .dna-upgrade-tip .dna-upgrade-tip-x{position:absolute;top:5px;right:6px;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:1.05rem;line-height:1;cursor:pointer;opacity:.65}
 .dna-upgrade-tip .dna-upgrade-tip-x:hover{opacity:1;background:rgba(128,128,128,.25)}
+
+/* 批量重做页签 */
+.dna-batch-note{font-size:0.83rem;line-height:1.65;opacity:0.78;margin:0 0 10px}
+.dna-batch-note b{font-weight:700;opacity:1}
+.dna-batch-max{max-width:96px}
+.dna-batch-list{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.dna-batch-row{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:rgba(128,128,128,0.08);cursor:pointer}
+.dna-batch-row:hover{border-color:rgba(128,128,128,0.32)}
+.dna-batch-row.is-on{background:rgba(128,190,255,0.14);border-color:rgba(128,190,255,0.45)}
+.dna-batch-row input[type=checkbox]{width:17px;height:17px;flex:0 0 auto;margin:0;cursor:pointer}
+.dna-batch-nm{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.dna-batch-st{flex:0 0 auto;font-size:0.78rem;padding:1px 7px;border-radius:999px;background:rgba(128,128,128,0.18);opacity:0.85}
+.dna-batch-st.is-full{background:rgba(120,220,150,0.2)}
+.dna-batch-st.is-part{background:rgba(255,190,90,0.22)}
+.dna-batch-st.is-none{background:rgba(255,120,120,0.2)}
+.dna-batch-prog{margin-top:8px;font-size:0.86rem}
+.dna-batch-prog:empty{display:none}
+.dna-batch-prog-hd{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:9px;background:rgba(128,128,128,0.1)}
+.dna-batch-prog-hd.is-done{background:rgba(120,220,150,0.16)}
+.dna-batch-prog-hd.is-bad{background:rgba(255,150,90,0.16)}

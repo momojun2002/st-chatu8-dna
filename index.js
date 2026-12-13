@@ -15,8 +15,8 @@
  * ============================================================ */
 const MODULE = 'st-chatu8-dna';
 const LOAD_FLAG = '__stChatu8DnaLoaded';
-const VERSION = '4.0.2';
-const CACHE_TAG = '4.0.2-1';
+const VERSION = '4.1.0';
+const CACHE_TAG = '4.1.0-1';
 
 function toast(kind, msg) {
     try {

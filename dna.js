@@ -152,6 +152,13 @@ const DEFAULTS = {
        不写回智绘姬的 current_llm_profile，两边各选各的。 */
     llmProfile: '',            // 档案库（自动记录）用哪份 LLM 配置
     llmProfileGen: '',         // 手动生成用哪份 LLM 配置（和档案库分开选）
+    llmProfileBatch: '',       // 批量重做用哪份 LLM 配置（单独选，没选就跟着手动生成走）
+    presetsBatch: {},          // 批量重做自己的一套上下文预设（跟档案库 / 手动生成 / 同人库互不干扰）
+    batchPresetName: '',       // 批量重做当前选中的预设名
+    batchPresetEnabled: true,  // 批量重做用预设组装提示词（默认开，内置那份已经写好）
+    batchPresetMergeSystem: false,
+    defaultPresetBatch: '',    // 批量重做的默认预设
+    batchMax: 5,               // 每轮送几个角色去重做（可以自己改，不再是写死的 5）
     /* 手动生成：勾世界书条目 + 勾角色 → 生成 DNA */
     genSource: 'st',           // st = 酒馆世界书（书 + 条目）；chatu8 = 智绘姬世界书（条目列表）
     genBook: '',               // 选中的酒馆世界书名
@@ -179,7 +186,9 @@ const DEFAULTS = {
     ranobePresetName: '',      // 当前选中的同人预设名
     ranobePresetEnabled: false,// 用预设组装（否则用内置 batchPrompt）
     ranobePresetMergeSystem: false,
-    seedRanobePreset: '',      // 内置同人预设装过没有
+    seedRanobePreset: '',
+    seedBatchPreset: '',
+    seedBatchPresetVer: '',      // 内置同人预设装过没有
     seedRanobePresetVer: '',
     llmProfileRanobe: '',      // 同人库用哪份 LLM 配置（空 = 跟着手动生成）
     /* 「酒馆后端代理」：按页签各自一个开关。开了之后 AI 请求发给酒馆自己的
@@ -322,6 +331,14 @@ function loadSettings() {
     /* v2.9.3 新增：LLM 配置独立 + 手动生成的选择 */
     if (typeof out.llmProfile !== 'string') out.llmProfile = '';
     if (typeof out.llmProfileGen !== 'string') out.llmProfileGen = '';
+    if (typeof out.llmProfileBatch !== 'string') out.llmProfileBatch = '';
+    if (!out.presetsBatch || typeof out.presetsBatch !== 'object' || Array.isArray(out.presetsBatch)) out.presetsBatch = {};
+    if (typeof out.batchPresetName !== 'string') out.batchPresetName = '';
+    if (typeof out.batchPresetEnabled !== 'boolean') out.batchPresetEnabled = true;
+    if (typeof out.batchPresetMergeSystem !== 'boolean') out.batchPresetMergeSystem = false;
+    if (typeof out.defaultPresetBatch !== 'string') out.defaultPresetBatch = '';
+    /* 每轮数量：只能是 1~20 的整数，手改存档改成别的值就收回默认 */
+    out.batchMax = Math.min(20, Math.max(1, parseInt(out.batchMax, 10) || 5));
     if (out.genSource !== 'chatu8') out.genSource = 'st';
     if (typeof out.genBook !== 'string') out.genBook = '';
     if (typeof out.genBookFollowCard !== 'boolean') out.genBookFollowCard = true;
@@ -2101,6 +2118,7 @@ function applyPresetVariables(text, scope) {
 
 /* 上下文预设分两套：lib = 档案库/自动记录，gen = 手动生成。两套互不影响。 */
 function presetBag(scope) {
+    if (scope === 'batch') return S.presetsBatch || {};
     if (scope === 'gen') return S.presetsGen || {};
     if (scope === 'ranobe') return S.presetsRanobe || {};
     return S.presets || {};
@@ -2140,7 +2158,8 @@ function setPresetNameOfScope(scope, name) {
 function activePresetName(scope) {
     const names = presetNames(scope);
     const cur = scope === 'gen' ? S.genPresetName
-        : (scope === 'ranobe' ? S.ranobePresetName : libPresetNameOfCard());
+        : (scope === 'ranobe' ? S.ranobePresetName
+            : (scope === 'batch' ? S.batchPresetName : libPresetNameOfCard()));
     if (cur && presetBag(scope)[cur]) return cur;
     /* 没选中 / 选的那份被删了 → 落到用户指定的默认预设，最后才是列表里第一个 */
     const def = defaultPresetOf(scope);
@@ -2151,7 +2170,8 @@ function activePresetName(scope) {
 /* 用户指定的「默认预设」（三个 scope 各一份）。预设被删了就当没设。 */
 function defaultPresetOf(scope) {
     const v = scope === 'gen' ? S.defaultPresetGen
-        : (scope === 'ranobe' ? S.defaultPresetRanobe : S.defaultPresetLib);
+        : (scope === 'ranobe' ? S.defaultPresetRanobe
+            : (scope === 'batch' ? S.defaultPresetBatch : S.defaultPresetLib));
     const bag = presetBag(scope);
     return (v && bag[v]) ? String(v) : '';
 }
@@ -2165,6 +2185,7 @@ function setDefaultPreset(scope, name) {
     }
     if (scope === 'gen') S.defaultPresetGen = target;
     else if (scope === 'ranobe') S.defaultPresetRanobe = target;
+    else if (scope === 'batch') S.defaultPresetBatch = target;
     else S.defaultPresetLib = target;
     saveSettings(true);
     toast('已把「' + target + '」设为默认预设');
@@ -2179,6 +2200,7 @@ function presetEntries(name, scope) {
 }
 
 function presetEnabledOf(scope) {
+    if (scope === 'batch') return !!S.batchPresetEnabled;
     if (scope === 'gen') return !!S.genPresetEnabled;
     if (scope === 'ranobe') return !!S.ranobePresetEnabled;
     return !!S.presetEnabled;
@@ -2648,6 +2670,10 @@ const DEFAULT_GEN_PRESET_NAME = '昆仑DNA建档版 · 世界书角色';
 const DEFAULT_RANOBE_PRESET_FILE_V2 = 'presets/st_chatu8_ranobe_fanfic_v2.json';
 const DEFAULT_RANOBE_PRESET_NAME_V2 = '昆仑DNA同人档案记录版 · 分部位版';
 const DEFAULT_RANOBE_PRESET_NAME = '昆仑DNA同人档案记录版';
+/* 批量重做专用预设：任务不是"从零建档"，而是"把旧档案按当前模板重写一遍"。
+   字段细节走 {{字段规范}} / {{输出格式}} 占位符，模板再改它也不会过时。 */
+const DEFAULT_BATCH_PRESET_FILE = 'presets/st_chatu8_batch_refresh_v1.json';
+const DEFAULT_BATCH_PRESET_NAME = 'DNA批量重做版';
 /* 手动生成 / 同人库那两套的旧版名字，装新版时一并删掉。
    必须放在上面两个名字常量之后 —— const 有暂时性死区，写在前面会让模块一加载就崩。 */
 const LEGACY_GEN_PRESET_NAMES = [DEFAULT_GEN_PRESET_NAME];
@@ -2878,6 +2904,25 @@ async function ensureDefaultRanobePreset(force) {
         return true;
     } catch (e) {
         log('装同人库预设失败：' + (e && e.message ? e.message : e), 'error');
+        return false;
+    }
+}
+
+/* 装一次批量重做的内置预设。跟其它三套一样：装过就记住，用户删了也不会每次刷新又冒出来 */
+async function ensureDefaultBatchPreset(force) {
+    if (!force && S.seedBatchPreset === DEFAULT_BATCH_PRESET_FILE && S.seedBatchPresetVer === BUILTIN_PRESET_VER) return false;
+    try {
+        const names = await seedPresetFileInto(DEFAULT_BATCH_PRESET_FILE, S.presetsBatch, '内置批量重做预设');
+        if (!names.length) return false;
+        S.batchPresetName = (S.batchPresetName && S.presetsBatch[S.batchPresetName]) ? S.batchPresetName : names[0];
+        S.batchPresetEnabled = true;
+        S.seedBatchPreset = DEFAULT_BATCH_PRESET_FILE;
+        S.seedBatchPresetVer = BUILTIN_PRESET_VER;
+        saveSettings(true);
+        log('已装好批量重做预设「' + names[0] + '」（' + S.presetsBatch[names[0]].entries.length + ' 条）');
+        return true;
+    } catch (e) {
+        log('装批量重做预设失败：' + (e && e.message ? e.message : e), 'error');
         return false;
     }
 }
@@ -3614,7 +3659,7 @@ async function libAll(scope) {
 async function onPresetReseed(scope) {
     const isGen = scope === 'gen';
     const isRanobe = scope === 'ranobe';
-    const name = isGen ? DEFAULT_GEN_PRESET_NAME_V2 : (isRanobe ? DEFAULT_RANOBE_PRESET_NAME_V2 : DEFAULT_PRESET_NAME_V2);
+    const name = isGen ? DEFAULT_GEN_PRESET_NAME_V2 : (isRanobe ? DEFAULT_RANOBE_PRESET_NAME_V2 : (scope === 'batch' ? DEFAULT_BATCH_PRESET_NAME : DEFAULT_PRESET_NAME_V2));
     const label = presetScopeLabel(scope);
     const has = !!presetBag(scope)[name];
     const ok = confirm('把' + label + '的内置预设「' + name + '」刷新成插件里的最新版本？' +
@@ -3643,12 +3688,14 @@ function dkey(scope, base) {
     const up = (p) => p + base.charAt(0).toUpperCase() + base.slice(1);
     if (scope === 'gen') return up('gen');
     if (scope === 'ranobe') return up('ranobe');
+    if (scope === 'batch') return up('batch');
     return base;
 }
 
 /* 三套上下文预设各存各的：档案库（lib）/ 手动生成（gen）/ 同人库与按世界书（ranobe）。
    kind：Enabled（总开关）/ MergeSystem（合并 system）/ Name（当前选中的预设名） */
 function presetKey(scope, kind) {
+    if (scope === 'batch') return 'batchPreset' + kind;
     if (scope === 'gen') return 'genPreset' + kind;
     if (scope === 'ranobe') return 'ranobePreset' + kind;
     return 'preset' + kind;
@@ -3656,7 +3703,7 @@ function presetKey(scope, kind) {
 
 /* 日志 / 提示里怎么称呼这一套预设 */
 function presetScopeLabel(scope) {
-    return scope === 'gen' ? '手动生成' : (scope === 'ranobe' ? '同人库' : '档案库');
+    return scope === 'gen' ? '手动生成' : (scope === 'ranobe' ? '同人库' : (scope === 'batch' ? '批量重做' : '档案库'));
 }
 
 function renderPresetCard(scope) {
@@ -3878,7 +3925,8 @@ const DNA_PRESET_TARGETS = [
     /* 三套内置预设（分部位版）都在「检查我的预设」里过一遍 */
     { scope: 'lib', name: DEFAULT_PRESET_NAME_V2, file: DEFAULT_PRESET_FILE_V2, seedFile: 'seedPreset', seedVer: 'seedPresetVer' },
     { scope: 'gen', name: DEFAULT_GEN_PRESET_NAME_V2, file: DEFAULT_GEN_PRESET_FILE_V2, seedFile: 'seedGenPreset', seedVer: 'seedGenPresetVer' },
-    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME_V2, file: DEFAULT_RANOBE_PRESET_FILE_V2, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' }
+    { scope: 'ranobe', name: DEFAULT_RANOBE_PRESET_NAME_V2, file: DEFAULT_RANOBE_PRESET_FILE_V2, seedFile: 'seedRanobePreset', seedVer: 'seedRanobePresetVer' },
+    { scope: 'batch', name: DEFAULT_BATCH_PRESET_NAME, file: DEFAULT_BATCH_PRESET_FILE, seedFile: 'seedBatchPreset', seedVer: 'seedBatchPresetVer' }
 ];
 
 /* FNV-1a 32bit：只为判断「跟插件自带那份一不一样」，不是密码学用途 */
@@ -4442,7 +4490,7 @@ dialog.dna-modal-mask::backdrop{background:transparent!important}
             /* 手机上：预览收起来，第二行只留按钮；第一行留给名字 */
             P + '.dna-mobile .dna-entry-line-preset .st-chatu8-entry-preview,' +
                 P + '.dna-mobile .dna-entry-line-preset .dna-entry-len{display:none}'
-        ].join('\n') + PRESET_EXTRA_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_VERTIP_CSS + BATCH_BAR_CSS + UPGRADE_TIP_CSS;
+        ].join('\n') + PRESET_EXTRA_CSS + RANOBE_VIEW_CSS + SEND_CROW_CSS + LIB_NOTICE_CSS + LIB_NOTICEBTN_CSS + LIB_NOTICETIP_CSS + LIB_NOTICEBTN_CSS_EXTRA + DNA_MODAL_BTN_CSS + LIB_VERTIP_CSS + BATCH_BAR_CSS + UPGRADE_TIP_CSS + BATCH_TAB_CSS;
         document.head.appendChild(st);
     } catch (e) { presetEntryStyleDone = false; }
 }
@@ -4648,6 +4696,28 @@ const DNA_MODAL_BTN_CSS = String.raw`
 .dna-modal-mask .st-chatu8-edit-button:disabled{opacity:.48;cursor:default}
 `;
 /* 档案批量重做：勾选框 + 工具栏（dna.css 里有逐字相同的一份） */
+/* 批量重做页签 */
+const BATCH_TAB_CSS = String.raw`
+.dna-batch-note{font-size:0.83rem;line-height:1.65;opacity:0.78;margin:0 0 10px}
+.dna-batch-note b{font-weight:700;opacity:1}
+.dna-batch-max{max-width:96px}
+.dna-batch-list{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.dna-batch-row{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;border:1px solid transparent;background:rgba(128,128,128,0.08);cursor:pointer}
+.dna-batch-row:hover{border-color:rgba(128,128,128,0.32)}
+.dna-batch-row.is-on{background:rgba(128,190,255,0.14);border-color:rgba(128,190,255,0.45)}
+.dna-batch-row input[type=checkbox]{width:17px;height:17px;flex:0 0 auto;margin:0;cursor:pointer}
+.dna-batch-nm{flex:1 1 auto;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.dna-batch-st{flex:0 0 auto;font-size:0.78rem;padding:1px 7px;border-radius:999px;background:rgba(128,128,128,0.18);opacity:0.85}
+.dna-batch-st.is-full{background:rgba(120,220,150,0.2)}
+.dna-batch-st.is-part{background:rgba(255,190,90,0.22)}
+.dna-batch-st.is-none{background:rgba(255,120,120,0.2)}
+.dna-batch-prog{margin-top:8px;font-size:0.86rem}
+.dna-batch-prog:empty{display:none}
+.dna-batch-prog-hd{display:flex;align-items:center;gap:7px;padding:7px 10px;border-radius:9px;background:rgba(128,128,128,0.1)}
+.dna-batch-prog-hd.is-done{background:rgba(120,220,150,0.16)}
+.dna-batch-prog-hd.is-bad{background:rgba(255,150,90,0.16)}
+`;
+
 const UPGRADE_TIP_CSS = String.raw`
 /* 升级提示浮层：模板 / 预设换新版时弹一次，10 秒后自己消失，也能手动关（dna.css 里有逐字相同的一份） */
 .dna-upgrade-tip{position:fixed;left:50%;top:16%;transform:translateX(-50%) translateY(-14px);z-index:99999;box-sizing:border-box;max-width:min(92vw,520px);padding:13px 38px 13px 15px;border-radius:12px;border:1px solid var(--st-chatu8-accent-primary,#3b82f6);background:var(--st-chatu8-bg-secondary,#1f2937);color:var(--st-chatu8-text-primary,#f5f5f5);box-shadow:0 12px 36px rgba(0,0,0,.45);font-size:.88rem;line-height:1.6;white-space:normal;word-break:break-word;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s cubic-bezier(.2,.9,.3,1.15)}
@@ -5521,7 +5591,9 @@ function currentProfileName(scope) {
     const list = allProfiles();
     /* 手动生成：先看自己选的那份，没选/已失效就退到档案库那份，再退到智绘姬当前那份 */
     const tries = scope === 'gen' ? [S.llmProfileGen, S.llmProfile]
-        : (scope === 'ranobe' ? [S.llmProfileRanobe, S.llmProfileGen, S.llmProfile] : [S.llmProfile]);
+        : (scope === 'ranobe' ? [S.llmProfileRanobe, S.llmProfileGen, S.llmProfile]
+            /* 批量重做：自己选的配置优先，没选就跟着手动生成那份走，再退到档案库 */
+            : (scope === 'batch' ? [S.llmProfileBatch, S.llmProfileGen, S.llmProfile] : [S.llmProfile]));
     for (const n of tries) { if (n && list[n]) return n; }
     try {
         const ch = extension_settings[CHATU8];
@@ -5537,6 +5609,7 @@ function switchProfile(name, scope) {
     if (!allProfiles()[name]) return false;
     if (scope === 'gen') S.llmProfileGen = name;
     else if (scope === 'ranobe') S.llmProfileRanobe = name;
+    else if (scope === 'batch') S.llmProfileBatch = name;
     else S.llmProfile = name;
     saveSettings(true);
     return true;
@@ -6746,7 +6819,7 @@ function withPayloadCloseRule(prompt) {
 /* 一次任务（扫描 / 手动生成 / 测试）共用一个 AbortController；
    按钮只在这期间可用，任务结束自动失效。 */
 let abortCtl = null;
-const ABORT_KEYS = ['abortScan', 'genAbortWorld', 'genAbortChars', 'genAbortMix', 'genAbortText', 'ranobeAbort', 'ranobewbAbort'];
+const ABORT_KEYS = ['abortScan', 'genAbortWorld', 'genAbortChars', 'genAbortMix', 'genAbortText', 'ranobeAbort', 'ranobewbAbort', 'batchAbort'];
 
 function abortSignal() {
     if (typeof AbortController !== 'function') return undefined;
@@ -10191,6 +10264,7 @@ const PANEL_HTML = `
   <div class="st-chatu8-sub-nav dna-sub-nav" data-dna="subtabs">
     <a href="#" class="st-chatu8-sub-nav-link active" data-dna-tab="arch"><i class="fa-solid fa-box-archive"></i> 档案库</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="auto"><i class="fa-solid fa-robot"></i> 自动生成</a>
+    <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="batch"><i class="fa-solid fa-list-check"></i> 批量重做</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="gen"><i class="fa-solid fa-wand-magic-sparkles"></i> 手动生成</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="ranobe"><i class="fa-solid fa-users-viewfinder"></i> 同人资料库</a>
     <a href="#" class="st-chatu8-sub-nav-link" data-dna-tab="send"><i class="fa-solid fa-share-nodes"></i> 发送数据</a>
@@ -10449,6 +10523,39 @@ const PANEL_HTML = `
   </div>
 
   <!-- ============ 手动生成 ============ -->
+  <!-- ============ 批量重做：勾一批已有档案，按当前模板重写 ============ -->
+  <div class="dna-panel" data-dna-panel="batch">
+    <div class="st-chatu8-settings-section">
+      <div class="dna-sec-head">
+        <h3><i class="fa-solid fa-list-check"></i> 要重做的角色</h3>
+        <div class="dna-sec-actions">
+          <span class="dna-badge" data-dna="batchCount">已选 0 个</span>
+          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchAll">全选</button>
+          <button type="button" class="st-chatu8-btn dna-btn-sm" data-dna="batchNone">全不选</button>
+        </div>
+      </div>
+      <p class="dna-batch-note">重做＝把这条档案按<b>当前模板</b>整个重写一遍：旧内容搬进新字段、缺的补全、四条串重新编译。
+         旧字段（核心DNA / 服装DNA / 外貌串 / 服装串）在新字段填满后会自动清掉。</p>
+      <div class="st-chatu8-field">
+        <label>筛选</label>
+        <input type="text" class="st-chatu8-text-input" data-dna="batchSearch" placeholder="按名字找，只影响下面的列表">
+      </div>
+      <div class="st-chatu8-field">
+        <label>每轮送几个角色</label>
+        <input type="number" class="st-chatu8-text-input dna-batch-max" data-dna="batchMaxInput" min="1" max="20" step="1">
+        <span class="dna-batch-note">勾多少个都行，跑起来按这个数字分批，一轮一次请求。</span>
+      </div>
+      <div class="dna-list dna-batch-list" data-dna="batchList"></div>
+      <div class="dna-actions">
+        <button type="button" class="st-chatu8-btn" data-dna="batchRun"><i class="fa-solid fa-wand-magic-sparkles"></i>开始批量重做</button>
+        <button type="button" class="st-chatu8-btn dna-btn-abort" data-dna="batchAbort" disabled><i class="fa-solid fa-stop"></i>中断</button>
+      </div>
+      <div class="dna-batch-prog" data-dna="batchProg"></div>
+    </div>
+    ${presetCardHtml('batch', { boxTitle: '批量重做预设操作' })}
+    ${profileCardHtml('batch')}
+  </div>
+
   <div class="dna-panel" data-dna-panel="gen">
 
     <div class="st-chatu8-settings-section dna-fold" data-fold="genAI">
@@ -10850,7 +10957,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v4.0.2</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.1.0</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13151,7 +13258,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.0.2';
+const DNA_VERSION = '4.1.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13424,6 +13531,10 @@ function bindPanel() {
         /* 角色照片：切过去就重新拉一遍档案库（别的地方刚记完也能看到） */
         if (name === 'photo') {
             try { renderPhotoChars(true); } catch (e) { /* 档案库还没准备好就先空着 */ }
+        }
+        /* 批量重做：切过去重新拉一遍档案库，顺手把 LLM 下拉与预设卡片刷出来 */
+        if (name === 'batch') {
+            try { renderBatchPanel(); } catch (e) { /* 列表还没就绪 */ }
         }
         /* 发送数据：切过去再读一遍世界书（用户可能刚在酒馆里加了新书 / 新条目） */
         if (name === 'send') {
@@ -13781,6 +13892,8 @@ function bindPanel() {
     bindPresetSection(tab, 'lib');
     bindPresetSection(tab, 'gen');
     bindPresetSection(tab, 'ranobe');
+    bindPresetSection(tab, 'batch');
+    bindBatchPanel(tab);
 
     /* ---------- 手动生成：世界书 + 角色 ---------- */
     tab.querySelector('[data-dna="genSource"]').addEventListener('change', (e) => {
@@ -14192,6 +14305,7 @@ function bindPanel() {
     bindProfileSection(tab, 'lib');
     bindProfileSection(tab, 'gen');
     bindProfileSection(tab, 'ranobe');
+    bindProfileSection(tab, 'batch');
 
     /* 智绘姬那边换配置时，这边两套都跟着刷新 */
     try {
@@ -14246,17 +14360,6 @@ function bindPanel() {
     }
 
     tab.querySelector('[data-dna="list"]').addEventListener('click', (e) => {
-        /* 批量重做的勾选框：勾上/取消勾，不触发「选中这条档案」 */
-        const pickBox = e.target.closest('[data-pick]');
-        if (pickBox) {
-            e.stopPropagation();
-            const nm = pickBox.getAttribute('data-pick');
-            /* 勾多少都行，没有上限；BATCH_MAX 只决定点「批量重做」之后每轮送几个 */
-            if (pickBox.checked) BATCH_PICK.add(nm);
-            else BATCH_PICK.delete(nm);
-            renderList();
-            return;
-        }
         /* 栏位开关按钮不在 .dna-item 里面，必须先单独处理 */
         if (e.target.closest('[data-act="globalToggle"]')) {
             e.stopPropagation();
@@ -14537,10 +14640,7 @@ function dnaItemHtml(x, entries, gMap, selected, opt) {
         if (forced) subBits.push('强制发送');
         if (rec._global) subBits.push('全局');
         if (lk) subBits.push('已锁定');
-        const picked = BATCH_PICK.has(n);
-        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + (picked ? ' dna-item-picked' : '') + '" data-name="' + esc(n) + '">' +
-            '<input type="checkbox" class="dna-pick" data-pick="' + esc(n) + '"' + (picked ? ' checked' : '')
-                + ' title="勾上后可以批量重做这条的 DNA（一轮最多 ' + BATCH_MAX + ' 个）">' +
+        return '<div class="dna-item' + active + (lk ? ' dna-item-locked' : '') + (fi.isForm ? ' dna-item-form' : '') + '" data-name="' + esc(n) + '">' +
             '<span class="dna-item-main">' +
             '<span class="dna-item-name-row">' +
             '<span class="dna-item-name">' + (lk ? '<i class="fa-solid fa-lock dna-lock-ico"></i>' : '') + nameHtml + aliasHtml + '</span>' +
@@ -14644,17 +14744,17 @@ function dnaGlobalBoxHtml(on, glOrdered, entries, gMap, selected) {
     return '<div class="dna-global-box' + (on ? '' : ' is-off') + '">' + head + body + '</div>';
 }
 
-/* ═══════════ 档案批量重做（勾选 → 每 5 个一轮 → 用手动生成的预设重新生成） ═══════════
+/* ═══════════ 批量重做页签（勾一批档案 → 按当前模板分批重写） ═══════════
    用途一：某些角色现在的 DNA 不满意，勾上重做一遍。
    用途二：字段模板改版后（比如核心DNA 拆成头部/上半身/下半身），旧档案没有新字段，
            勾上批量重做，AI 会按新模板把旧内容搬进新字段、缺的补全。
-   走的是「手动生成」那套预设（S.presetsGen / S.genPresetName），跟档案库那套互不影响。 */
-const BATCH_MAX = 5;              // 每轮最多送几个角色。注意：这不是勾选上限，勾多少都行，按这个数分批跑
+   预设、LLM 配置、每轮数量都在这个页签里单独选，不再借用手动生成那套。 */
+const BATCH_MAX_DEFAULT = 5;      // 每轮送几个角色的默认值（用户可在页签里改 S.batchMax）
 let BATCH_PICK = new Set();       // 勾中的档案名
 let BATCH_ALL_NAMES = [];         // 当前列表里可勾的全部名字（全选用）
 let batchRunning = false;
 
-function batchPickAll(names, on) {
+function batchPickAllUnused(names, on) {
     if (!on) { BATCH_PICK.clear(); return 0; }
     /* 全选就是全勾上，不设上限：勾 10 个就分 2 轮（5 + 5）跑，勾 23 个就分 5 轮 */
     BATCH_PICK = new Set(names);
@@ -14676,51 +14776,6 @@ function buildBatchText(names, olds) {
     return lines.join('\n');
 }
 
-/* 工具栏：全选 / 全不选 / 已选计数 / 预设选择 / 批量重做 */
-function renderBatchBar(tab, listBox, allNames) {
-    BATCH_ALL_NAMES = allNames;
-    let bar = tab.querySelector('[data-dna="batchBar"]');
-    if (!bar) {
-        bar = document.createElement('div');
-        bar.className = 'dna-batch-bar';
-        bar.setAttribute('data-dna', 'batchBar');
-        if (listBox && listBox.parentNode) listBox.parentNode.insertBefore(bar, listBox);
-        bar.addEventListener('click', (e) => {
-            const b = e.target.closest('[data-batch]');
-            if (!b) return;
-            e.preventDefault(); e.stopPropagation();
-            const act = b.getAttribute('data-batch');
-            if (act === 'all') { batchPickAll(BATCH_ALL_NAMES, true); renderList(); }
-            else if (act === 'none') { batchPickAll(BATCH_ALL_NAMES, false); renderList(); }
-            else if (act === 'run') runBatchRefresh();
-        });
-        bar.addEventListener('change', (e) => {
-            const sel = e.target.closest('[data-batch="preset"]');
-            if (!sel) return;
-            S.genPresetName = String(sel.value || '');
-            saveSettings(true);
-            log('批量重做用的预设：「' + (S.genPresetName || '（插件内置提示词）') + '」');
-        });
-    }
-    const gens = presetNames('gen');
-    const cur = S.genPresetName && gens.indexOf(S.genPresetName) >= 0 ? S.genPresetName : '';
-    const opts = '<option value="">（插件内置提示词）</option>'
-        + gens.map((nm) => '<option value="' + esc(nm) + '"' + (nm === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('');
-    const cnt = BATCH_PICK.size;
-    bar.innerHTML =
-        '<span class="dna-batch-tip"><i class="fa-solid fa-arrows-rotate"></i> 勾选角色后批量重做 DNA：每 ' + BATCH_MAX + ' 个一轮，可以多勾</span>'
-        + '<span class="dna-batch-acts">'
-        + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="all">全选</button>'
-        + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="none">全不选</button>'
-        + '<span class="dna-batch-n">已选 ' + cnt + ' 个'
-        + (cnt > BATCH_MAX ? (' · 分 ' + Math.ceil(cnt / BATCH_MAX) + ' 轮') : '')
-        + '</span>'
-        + '<select class="st-chatu8-select dna-batch-preset" data-batch="preset" title="用「手动生成」那套上下文预设，跟档案库那套互不影响">' + opts + '</select>'
-        + '<button type="button" class="st-chatu8-btn" data-batch="run"' + (cnt ? '' : ' disabled') + ' title="'
-        + (cnt ? ('把这 ' + cnt + ' 个角色按当前模板重新生成一遍') : '先勾上要重做的角色') + '">'
-        + '<i class="fa-solid fa-wand-magic-sparkles"></i>批量重做</button>'
-        + '</span>';
-}
 
 /* 拆字段前的老名字 → 拆完后的新名字。批量重做完成后照这张表收尾。 */
 const LEGACY_FIELD_MAP = {
@@ -14751,23 +14806,125 @@ function pruneLegacyFields(name) {
     return gone;
 }
 
-/* 真正跑：勾中的名字按 5 个一轮切片，每轮一次请求，结果写回档案 */
+/* ---------- 批量重做页签的渲染 / 绑定 ---------- */
+let BATCH_Q = '';            // 这个页签自己的筛选词
+let BATCH_NAMES = [];        // 当前列出来可选的角色名（全选用它）
+
+/* 这条档案有没有已经按新模板写过：头部DNA 是新模板才有的字段，拿它当探针最直观 */
+function batchRecState(rec) {
+    if (!rec) return { txt: '读不到', cls: '' };
+    const nf = DNA_FIELDS.filter((k) => k !== '姓名' && k.charAt(0) !== '_');
+    const has = nf.filter((k) => String(rec[k] == null ? '' : rec[k]).trim()).length;
+    if (!has) return { txt: '还没有内容', cls: 'is-none' };
+    if (has < nf.length) return { txt: '缺 ' + (nf.length - has) + ' 个字段', cls: 'is-part' };
+    return { txt: '字段齐', cls: 'is-full' };
+}
+
+function renderBatchPanel() {
+    const tab = document.querySelector('#dna-tab');
+    if (!tab) return;
+    const box = tab.querySelector('[data-dna="batchList"]');
+    if (!box) return;
+    const entries = currentEntries();
+    const q = String(BATCH_Q || '').trim().toLowerCase();
+    const names = Object.keys(entries)
+        .filter((nm) => !q || String(nm).toLowerCase().indexOf(q) >= 0)
+        .sort((a, b) => String(a).localeCompare(String(b), 'zh'));
+    BATCH_NAMES = names;
+    const mx = S.batchMax || 5;
+    const cnt = tab.querySelector('[data-dna="batchCount"]');
+    if (cnt) {
+        const rounds = Math.ceil(BATCH_PICK.size / mx);
+        cnt.textContent = '已选 ' + BATCH_PICK.size + ' 个' + (BATCH_PICK.size > mx ? (' · 分 ' + rounds + ' 轮') : '');
+    }
+    const mxEl = tab.querySelector('[data-dna="batchMaxInput"]');
+    if (mxEl && document.activeElement !== mxEl) mxEl.value = String(mx);
+    const runBtn = tab.querySelector('[data-dna="batchRun"]');
+    if (runBtn) runBtn.disabled = !BATCH_PICK.size || batchRunning;
+    const abBtn = tab.querySelector('[data-dna="batchAbort"]');
+    if (abBtn) abBtn.disabled = !batchRunning;
+    box.innerHTML = names.length ? names.map((nm) => {
+        const on = BATCH_PICK.has(nm);
+        const st = batchRecState(entries[nm]);
+        return '<label class="dna-batch-row' + (on ? ' is-on' : '') + '">' +
+            '<input type="checkbox" data-batch-pick="' + esc(nm) + '"' + (on ? ' checked' : '') + '>' +
+            '<span class="dna-batch-nm">' + esc(nm) + '</span>' +
+            '<span class="dna-batch-st ' + st.cls + '">' + esc(st.txt) + '</span>' +
+            '</label>';
+    }).join('') : '<div class="dna-empty">' + (q ? '没有匹配「' + esc(String(BATCH_Q || '').trim()) + '」的档案。' : '本卡档案库还是空的：先在档案库或手动生成里建几条。') + '</div>';
+    try { fillProfileSelect('batch'); } catch (e) { /* LLM 列表没就绪就先空着 */ }
+    try { renderPresetCard('batch'); } catch (e) { /* 同上 */ }
+}
+
+function bindBatchPanel(tab) {
+    const once = (el, ev, fn) => {
+        if (!el || el.dataset['b' + ev]) return;
+        el.dataset['b' + ev] = '1';
+        el.addEventListener(ev, fn);
+    };
+    const box = tab.querySelector('[data-dna="batchList"]');
+    once(box, 'change', (e) => {
+        const cb = e.target.closest('[data-batch-pick]');
+        if (!cb) return;
+        const nm = cb.getAttribute('data-batch-pick');
+        if (cb.checked) BATCH_PICK.add(nm); else BATCH_PICK.delete(nm);
+        renderBatchPanel();
+    });
+    once(tab.querySelector('[data-dna="batchAll"]'), 'click', () => {
+        BATCH_PICK = new Set(BATCH_NAMES);
+        renderBatchPanel();
+    });
+    once(tab.querySelector('[data-dna="batchNone"]'), 'click', () => {
+        BATCH_PICK.clear();
+        renderBatchPanel();
+    });
+    const search = tab.querySelector('[data-dna="batchSearch"]');
+    if (search) {
+        search.addEventListener('input', () => {
+            BATCH_Q = String(search.value || '');
+            renderBatchPanel();
+            const again = tab.querySelector('[data-dna="batchSearch"]');
+            if (again && again !== search) { again.value = BATCH_Q; }
+        });
+    }
+    once(tab.querySelector('[data-dna="batchMaxInput"]'), 'change', (e) => {
+        const v = Math.min(20, Math.max(1, parseInt(e.target.value, 10) || 5));
+        S.batchMax = v; e.target.value = String(v);
+        saveSettings(true);
+        renderBatchPanel();
+        log('批量重做：每轮改为送 ' + v + ' 个角色');
+    });
+    once(tab.querySelector('[data-dna="batchRun"]'), 'click', () => runBatchRefresh());
+    once(tab.querySelector('[data-dna="batchAbort"]'), 'click', () => doAbort());
+}
+
+function batchProgHtml(html) {
+    const el = document.querySelector('#dna-tab [data-dna="batchProg"]');
+    if (el) el.innerHTML = html;
+}
+
+/* 真正跑：勾中的名字按「每轮几个」切片，每轮一次请求，结果写回档案 */
 async function runBatchRefresh() {
     if (batchRunning) { toast('上一批还在跑，等它跑完'); return; }
     const names = [...BATCH_PICK];
     if (!names.length) { toast('先勾要重做的角色', 'error'); return; }
     if (!S.enabled) { toast('插件已停用，先打开「运行」里的启用插件', 'error'); return; }
     const entries = currentEntries();
+    const per = Math.min(20, Math.max(1, parseInt(S.batchMax, 10) || BATCH_MAX_DEFAULT));
     const rounds = [];
-    for (let i = 0; i < names.length; i += BATCH_MAX) rounds.push(names.slice(i, i + BATCH_MAX));
-    const usePreset = presetEnabledOf('gen') && presetEntries(undefined, 'gen').length > 0;
-    if (!confirm('要重做 ' + names.length + ' 个角色，分 ' + rounds.length + ' 轮（每轮最多 ' + BATCH_MAX + ' 个，共 ' + rounds.length + ' 次请求）。\n\n'
-        + '用的提示词：「' + (usePreset ? (activePresetName('gen') || '手动生成预设') : '插件内置 batchPrompt') + '」\n'
-        + '旧字段会原样保留，新字段由 AI 补全。继续吗？')) return;
+    for (let i = 0; i < names.length; i += per) rounds.push(names.slice(i, i + per));
+    const usePreset = presetEnabledOf('batch') && presetEntries(undefined, 'batch').length > 0;
+    let apiName = '';
+    try { apiName = resolveApi('batch').model; } catch (e) { toast('LLM 配置有问题：' + (e && e.message ? e.message : e), 'error'); return; }
+    if (!confirm('要重做 ' + names.length + ' 个角色，分 ' + rounds.length + ' 轮（每轮 ' + per + ' 个，共 ' + rounds.length + ' 次请求）。\n\n'
+        + '上下文预设：「' + (usePreset ? (activePresetName('batch') || '批量重做预设') : '插件内置提示词') + '」\n'
+        + '模型：' + apiName + '\n'
+        + '新字段填满后，对应的旧字段会自动清掉。继续吗？')) return;
 
     batchRunning = true;
     setBusy(true, '批量重做中…');
     dnaBanner('批量重做 DNA', 'run');
+    batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 准备中… 共 ' + names.length + ' 个 / ' + rounds.length + ' 轮</div>');
     /* 这个功能天生就是「更新已有档案」，所以临时打开 updateExisting：
        否则用户在别处关掉了「AI 自动更新档案库」，saveRecord 会把每一条都以 skipped 跳过，
        跑一轮下来一个都没改，看着像没生效。跑完原样恢复，不动用户的设置。 */
@@ -14780,20 +14937,21 @@ async function runBatchRefresh() {
             roundNo++;
             if (abortedNow()) { log('已中断，剩下 ' + (rounds.length - roundNo + 1) + ' 轮没发'); break; }
             log('—— 批量重做 第 ' + roundNo + '/' + rounds.length + ' 轮：' + batch.join('、') + ' ——');
+            batchProgHtml('<div class="dna-batch-prog-hd"><i class="fa-solid fa-spinner fa-spin"></i> 第 ' + roundNo + '/' + rounds.length + ' 轮正在跑：' + esc(batch.join('、')) + '</div>');
             const olds = batch.map((nm) => ({ name: nm, content: buildContent(entries[nm] || {}, false) }));
             const text = buildBatchText(batch, olds);
             const pack = { origins: [], olds: [] };
-            const prompt = buildRecordPrompt(text, pack, 'gen');
-            log('提示词：' + (usePreset ? '手动生成预设「' + activePresetName('gen') + '」' : '插件内置 batchPrompt')
+            const prompt = buildRecordPrompt(text, pack, 'batch');
+            log('提示词：' + (usePreset ? '批量重做预设「' + activePresetName('batch') + '」' : '插件内置 batchPrompt')
                 + ' · ' + promptChars(prompt) + ' 字 / ' + normalizeMessages(prompt).length + ' 条');
-            liveBegin('gen', '批量重做 · 第 ' + roundNo + '/' + rounds.length + ' 轮');
+            try { liveBegin('gen', '批量重做 · 第 ' + roundNo + '/' + rounds.length + ' 轮'); } catch (e) { /* 实时框没就绪就算了 */ }
             let raw;
             try {
-                raw = await callSafe(prompt, buildRecordPrompt(text, pack, 'gen'), 'gen', undefined,
-                    S.replyMaxTokens, (full) => liveDelta('gen', full));
-                liveEnd('gen', raw);
+                raw = await callSafe(prompt, buildRecordPrompt(text, pack, 'batch'), 'batch', undefined,
+                    S.replyMaxTokens, (full) => { try { liveDelta('gen', full); } catch (e2) { /* 忽略 */ } });
+                try { liveEnd('gen', raw); } catch (e2) { /* 忽略 */ }
             } catch (e) {
-                liveEnd('gen', '', (e && e.message) || e);
+                try { liveEnd('gen', '', (e && e.message) || e); } catch (e2) { /* 忽略 */ }
                 log('第 ' + roundNo + ' 轮失败：' + (e && e.message ? e.message : e), 'error');
                 fail += batch.length;
                 continue;   /* 一轮挂了不影响后面几轮 */
@@ -14844,6 +15002,8 @@ async function runBatchRefresh() {
             /* 进度按「已处理 / 总数」报，跟用户看到的 5/10 → 10/10 对得上 */
             doneN += batch.length;
             dnaBanner('批量重做中 ' + doneN + '/' + total, 'run');
+            batchProgHtml('<div class="dna-batch-prog-hd is-done"><i class="fa-solid fa-circle-check"></i> 进度 ' + doneN + '/' + total
+                + '（已跑完 ' + roundNo + '/' + rounds.length + ' 轮）</div>');
             toast('批量重做进度 ' + doneN + '/' + total);
             log('批量重做进度 ' + doneN + '/' + total + '（第 ' + roundNo + '/' + rounds.length + ' 轮完成）');
             try { renderList(); } catch (e) { /* 忽略 */ }
@@ -14851,6 +15011,7 @@ async function runBatchRefresh() {
     } finally {
         S.updateExisting = prevUpdateExisting;
         batchRunning = false;
+        batchProgHtml('<div class="dna-batch-prog-hd ' + (fail ? 'is-bad' : 'is-done') + '"><i class="fa-solid ' + (fail ? 'fa-triangle-exclamation' : 'fa-circle-check') + '"></i> 完成：成功 ' + ok + ' 个' + (fail ? ('，失败/跳过 ' + fail + ' 个') : '') + '（共 ' + total + ' 个）</div>');
         setBusy(false);
         dnaBanner('批量重做完成：成功 ' + ok + ' / 失败 ' + fail, fail ? 'err' : 'ok', 5000);
         toast('批量重做完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
@@ -14929,8 +15090,6 @@ function renderList() {
                  : '本卡还没有自己的档案。点「立即记录」或等自动记录攒几条；也可以点上面全局角色右边的克隆图标，把它复制进来。')
             + '</div>';
     }
-    /* 批量重做工具栏放在列表上方（不在滚动区里，滚多远都点得到） */
-    try { renderBatchBar(tab, listBox, allOrdered.map((x) => x.name)); } catch (e) { /* 忽略 */ }
     listBox.innerHTML = listHtml;
     if (detail) { detail.style.display = 'none'; detail.innerHTML = ''; }
     const sp0 = tab.querySelector('.dna-split');
@@ -15847,10 +16006,11 @@ function boot() {
     ensureDefaultPreset()
         .then(() => ensureDefaultGenPreset())
         .then(() => ensureDefaultRanobePreset())
+        .then(() => ensureDefaultBatchPreset())
         .then(() => { try { migrateGenPresets(); } catch (e) { /* 迁移失败不影响使用 */ } })
         .then(() => { try { upgradeTemplateOnce(); } catch (e) { log('模板升级检查失败：' + (e && e.message ? e.message : e), 'error'); } })
         .then(() => {
-            try { renderPresetCard('lib'); renderPresetCard('gen'); renderPresetCard('ranobe'); } catch (e) { /* 页签还没挂上就算了，fill() 会再渲染 */ }
+            try { renderPresetCard('lib'); renderPresetCard('gen'); renderPresetCard('ranobe'); renderPresetCard('batch'); } catch (e) { /* 页签还没挂上就算了，fill() 会再渲染 */ }
         })
         .catch(() => { /* 内置预设装不上不影响手动导入 */ });
 
@@ -15869,7 +16029,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v4.0.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.1.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16066,6 +16226,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.1.0', date: '2026-12-13', changes: [
+        '批量重做从「借用手动生成那套」升级成独立功能，新开一个「批量重做」页签：勾选列表、每轮数量、上下文预设、LLM 配置、进度全在一页里，档案库那边的勾选框和工具栏撤掉了，入口只剩这一处。',
+        '新增专用上下文预设「DNA批量重做版」（8 条）。它自成第四套预设，跟档案库 / 手动生成 / 同人库三套完全分开，导入导出、逐条开关、设为默认、更新内置都支持。字段要求走 {{字段规范}} 与 {{输出格式}} 占位符，以后模板再改字段，这份预设不用动也不会过时。',
+        'LLM 配置可以单独选一份给批量重做用，不选就自动跟着手动生成那份走，再退到档案库的；跑之前的确认框里会显示实际用的模型，配错当场看得见。中断按钮并入全局中断机制。',
+        '每轮送几个角色改成自己填（1~20，默认 5）并记住。勾选不再有上限，跑起来按这个数字分批，已选数量旁会显示要分几轮，进度逐轮刷新到最后。',
+        '列表每行带状态标记：字段齐（绿）/ 缺 N 个字段（黄）/ 还没有内容（红），按「新字段填了几个」判定，方便一眼挑出不满意的角色。'
+    ] },
     { version: '4.0.2', date: '2026-12-13', changes: [
         '旧的三套内置上下文预设不再装载，并且会从你现有的预设列表里自动删掉：档案库「DNA档案记录版」、手动生成「昆仑DNA建档版 · 世界书角色」、同人库「昆仑DNA同人档案记录版」。现在只装三份「· 分部位版」。认得出是插件自己装的才删，你自己导入或新建的同名预设一个字都不动。',
         '字段结构跟当前模板对不上的自定义模板（旧的十二字段那套）自动删除，统一用内置最新的十七字段模板；按新结构自建、字段数一样的模板保留。每张卡记住的模板选择若指向已删模板也会一并清掉。',
@@ -16558,7 +16725,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '4.0.2';
+window.__ST_CHATU8_DNA_VERSION__ = '4.1.0';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

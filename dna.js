@@ -89,6 +89,7 @@ const DEFAULTS = {
     libStream: true,           // 档案库流式输出：开着能实时看到 AI 写的字；关掉就等整段回来（只影响档案库）
     scanDepth: 3,              // 每次扫最近 N 层
     autoScan: true,            // 自动记录
+    breakCharLimit: false,     // 破开原版 LLM 页「组合提示词 / AI 回复」的字符上限
     autoEvery: 3,              // 每 N 层 AI 回复触发一次
     autoMinChars: 0,           // 最新一层 AI 正文至少 N 字才自动记录；0 = 不限制
     notify: true,
@@ -330,6 +331,7 @@ function loadSettings() {
     if (!['auto', 'desktop', 'mobile'].includes(out.uiMode)) out.uiMode = 'auto';
     /* v2.9.3 新增：LLM 配置独立 + 手动生成的选择 */
     if (typeof out.llmProfile !== 'string') out.llmProfile = '';
+    if (typeof out.breakCharLimit !== 'boolean') out.breakCharLimit = false;
     if (typeof out.llmProfileGen !== 'string') out.llmProfileGen = '';
     if (typeof out.llmProfileBatch !== 'string') out.llmProfileBatch = '';
     if (!out.presetsBatch || typeof out.presetsBatch !== 'object' || Array.isArray(out.presetsBatch)) out.presetsBatch = {};
@@ -948,6 +950,61 @@ function saveProfile(profile, floor) {
         else out.skipped++;
     }
     return out;
+}
+
+/* ---------- 破开原版 LLM 页的字符上限 ----------
+   智绘姬「组合提示词」「AI 回复」那两个框带上限（HTML maxlength，或写值时被截断），
+   上万字的提示词贴进去看不全。打开这个开关后档案库来做三件事：
+     ① 摘掉设置面板里所有输入框现有的 maxlength；
+     ② 给这些框装一个自己的赋值入口，被重新写值时顺手再摘一次（对付 JS 截断那种）；
+     ③ 用 MutationObserver 盯着，谁把 maxlength 加回来就立刻摘掉，新出现的框也照办。
+   只是运行期解除，不写死属性，关掉开关或刷新页面就回到原样。 */
+let LIMIT_OBS = null;
+let LIMIT_DEBOUNCE = 0;
+function breakCharLimits(quiet) {
+    const root = document.getElementById('st-chatu8-settings');
+    if (!root) return 0;
+    let hit = 0;
+    root.querySelectorAll('textarea, input[type="text"]').forEach((el) => {
+        if (el.getAttribute('maxlength') && Number(el.getAttribute('maxlength')) > 0) {
+            el.removeAttribute('maxlength');
+            hit++;
+        }
+        if (el.__dnaNoLimit || typeof HTMLTextAreaElement === 'undefined') return;
+        el.__dnaNoLimit = true;
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const d = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (!d || !d.set) return;
+        try {
+            Object.defineProperty(el, 'value', {
+                configurable: true,
+                get() { return d.get.call(this); },
+                set(v) { d.set.call(this, v); if (this.getAttribute('maxlength')) this.removeAttribute('maxlength'); }
+            });
+        } catch (e) { /* 装不上也不影响属性解除那条路 */ }
+    });
+    if (!quiet) {
+        if (hit) { toast('已解除 ' + hit + ' 个输入框的字符上限'); log('解除字符上限：' + hit + ' 个框（组合提示词 / AI 回复等）已无上限'); }
+        else log('这些输入框当前没有字符上限，已挂上监听防止被重新加回');
+    }
+    return hit;
+}
+
+function watchCharLimits(on) {
+    const root = document.getElementById('st-chatu8-settings');
+    if (!root) return;
+    if (!on) {
+        if (LIMIT_OBS) { LIMIT_OBS.disconnect(); LIMIT_OBS = null; }
+        return;
+    }
+    if (LIMIT_OBS) return;
+    LIMIT_OBS = new MutationObserver(() => {
+        if (!S.breakCharLimit) return;
+        /* 原版的渲染很密，抖一下再扫，别把主线程拖住 */
+        clearTimeout(LIMIT_DEBOUNCE);
+        LIMIT_DEBOUNCE = setTimeout(() => { try { breakCharLimits(true); } catch (e) { /* 下轮再试 */ } }, 220);
+    });
+    LIMIT_OBS.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['maxlength'] });
 }
 
 /* ------------------------------ 更新留档（角色 DNA 历史存档） ------------------------------ */
@@ -10971,6 +11028,15 @@ const PANEL_HTML = `
         <div class="st-chatu8-toggle"><input type="checkbox" data-dna="autoScan"><span class="st-chatu8-slider"></span></div>
       </div>
       <div class="st-chatu8-field">
+        <label>破开 LLM 页字符上限</label>
+        <div class="st-chatu8-toggle"><input type="checkbox" data-dna="breakCharLimit"><span class="st-chatu8-slider"></span></div>
+      </div>
+      <div class="dna-hint">原版智绘姬「LLM」页签的<b>组合提示词</b>与<b>AI 回复</b>框带字符上限，长提示词贴进去会被截断、看不全。打开后档案库会摘掉设置面板里输入框的上限并盯着不让它加回来（只是运行期生效，关掉或刷新就还原）。开完顺手点一下旁边的「立即解除」。</div>
+      <div class="dna-actions">
+        <button class="st-chatu8-btn" data-dna="breakCharNow"><i class="fa-solid fa-up-right-and-center-left"></i>立即解除上限</button>
+        <span class="dna-hint" data-dna="breakCharHint"></span>
+      </div>
+      <div class="st-chatu8-field">
         <label>档案按什么分库</label>
         <select class="st-chatu8-select" data-dna="followMode">
           <option value="global">全局共用一份（所有角色卡、所有存档都一样）</option>
@@ -11044,7 +11110,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v4.1.1</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.1.2</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13345,7 +13411,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.1.1';
+const DNA_VERSION = '4.1.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -13678,6 +13744,7 @@ function bindPanel() {
         applyFolds();
         tab.querySelector('[data-dna="enabled"]').checked = !!S.enabled;
         tab.querySelector('[data-dna="autoScan"]').checked = !!S.autoScan;
+        tab.querySelector('[data-dna="breakCharLimit"]').checked = !!S.breakCharLimit;
         const fmEl = tab.querySelector('[data-dna="followMode"]');
         if (fmEl) fmEl.value = followMode();
         tab.querySelector('[data-dna="updateExisting"]').checked = !!S.updateExisting;
@@ -14375,6 +14442,37 @@ function bindPanel() {
     });
 
     /* 测试工具（手动生成这套：用当前勾选的条目/角色组装 → 预览或试跑，不写档案） */
+    /* 上限解除：开关 + 立即按钮 */
+    const bcl = tab.querySelector('[data-dna="breakCharLimit"]');
+    if (bcl && !bcl.dataset.bound) {
+        bcl.dataset.bound = '1';
+        bcl.addEventListener('change', (e) => {
+            S.breakCharLimit = !!e.target.checked;
+            saveSettings(true);
+            if (S.breakCharLimit) {
+                const c = breakCharLimits(false);
+                watchCharLimits(true);
+                const h = tab.querySelector('[data-dna="breakCharHint"]');
+                if (h) h.textContent = '已解除 ' + c + ' 个框，监听运行中';
+            } else {
+                watchCharLimits(false);
+                const h = tab.querySelector('[data-dna="breakCharHint"]');
+                if (h) h.textContent = '监听已停，刷新页面即完全还原';
+                log('已停止解除字符上限');
+            }
+        });
+    }
+    const bcn = tab.querySelector('[data-dna="breakCharNow"]');
+    if (bcn && !bcn.dataset.bound) {
+        bcn.dataset.bound = '1';
+        bcn.addEventListener('click', () => {
+            const c = breakCharLimits(false);
+            watchCharLimits(!!S.breakCharLimit);
+            const h = tab.querySelector('[data-dna="breakCharHint"]');
+            if (h) h.textContent = c ? ('已解除 ' + c + ' 个框') : '当前没有带上限的框（可能还没渲染到，切一次 LLM 页签再点）';
+        });
+    }
+
     const genPrev = tab.querySelector('[data-dna="genTestPreview"]');
     if (genPrev) genPrev.addEventListener('click', onGenTestPreview);
     const genRun = tab.querySelector('[data-dna="genTestLLM"]');
@@ -16257,7 +16355,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v4.1.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.1.2 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16454,6 +16552,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.1.2', date: '2026-12-13', changes: [
+        '新增「破开 LLM 页字符上限」（设置页开关 + 立即解除按钮）：原版智绘姬「组合提示词」与「AI 回复」两个框有字符上限，长提示词贴进去会被截断看不全。打开后档案库摘掉设置面板里输入框的 maxlength，并给这些框装上自身的赋值入口（被重新写值时再摘一次），同时用监听盯着不让它加回来。只改运行期，不碰存档，关掉开关或刷新页面即完全还原。'
+    ] },
     { version: '4.1.1', date: '2026-12-13', changes: [
         '批量重做页签的角色列表改成跟随档案库：同一份分组顺序（同角色形态挨着、全局角色置顶）、同一套搜索（认名字、别称、同人标签），档案库有的一定在这里有，档案库一有变动这页跟着刷新，并按本名归组显示。',
         '批量重做页签新增「测试工具」：① 只组装（不请求）把这一轮真正发出去的 messages 与 tools 逐条摊开预览；② 组装 + 发测试请求会真发一次，结果只显示、不写档案。可以先确认预设与字段再正式跑。',
@@ -16960,7 +17061,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '4.1.1';
+window.__ST_CHATU8_DNA_VERSION__ = '4.1.2';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

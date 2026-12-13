@@ -10832,7 +10832,7 @@ const PANEL_HTML = `
         </div>
       </div>
       <div class="dna-status-row">
-        <span class="dna-badge" data-dna="curVer">当前 v4.0.0</span>
+        <span class="dna-badge" data-dna="curVer">当前 v4.0.1</span>
         <span class="dna-badge" data-dna="newVer" style="display:none"></span>
       </div>
       <div class="dna-update-note" data-dna="updNote" style="font-size:.85rem;opacity:.78;margin-top:8px;line-height:1.7;"></div>
@@ -13133,7 +13133,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.0.0';
+const DNA_VERSION = '4.0.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14233,14 +14233,9 @@ function bindPanel() {
         if (pickBox) {
             e.stopPropagation();
             const nm = pickBox.getAttribute('data-pick');
-            if (pickBox.checked) {
-                if (BATCH_PICK.size >= BATCH_MAX) {
-                    pickBox.checked = false;
-                    toast('一轮最多 ' + BATCH_MAX + ' 个：先取消一个再勾别的', 'error');
-                    return;
-                }
-                BATCH_PICK.add(nm);
-            } else BATCH_PICK.delete(nm);
+            /* 勾多少都行，没有上限；BATCH_MAX 只决定点「批量重做」之后每轮送几个 */
+            if (pickBox.checked) BATCH_PICK.add(nm);
+            else BATCH_PICK.delete(nm);
             renderList();
             return;
         }
@@ -14636,15 +14631,15 @@ function dnaGlobalBoxHtml(on, glOrdered, entries, gMap, selected) {
    用途二：字段模板改版后（比如核心DNA 拆成头部/上半身/下半身），旧档案没有新字段，
            勾上批量重做，AI 会按新模板把旧内容搬进新字段、缺的补全。
    走的是「手动生成」那套预设（S.presetsGen / S.genPresetName），跟档案库那套互不影响。 */
-const BATCH_MAX = 5;              // 一轮最多送几个角色（用户定的上限）
+const BATCH_MAX = 5;              // 每轮最多送几个角色。注意：这不是勾选上限，勾多少都行，按这个数分批跑
 let BATCH_PICK = new Set();       // 勾中的档案名
 let BATCH_ALL_NAMES = [];         // 当前列表里可勾的全部名字（全选用）
 let batchRunning = false;
 
 function batchPickAll(names, on) {
     if (!on) { BATCH_PICK.clear(); return 0; }
-    /* 全选只勾前 BATCH_MAX 个：一轮就是 5 个，多勾的会自动留到下一轮，没必要一口气全勾上 */
-    BATCH_PICK = new Set(names.slice(0, BATCH_MAX));
+    /* 全选就是全勾上，不设上限：勾 10 个就分 2 轮（5 + 5）跑，勾 23 个就分 5 轮 */
+    BATCH_PICK = new Set(names);
     return BATCH_PICK.size;
 }
 
@@ -14695,11 +14690,13 @@ function renderBatchBar(tab, listBox, allNames) {
         + gens.map((nm) => '<option value="' + esc(nm) + '"' + (nm === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('');
     const cnt = BATCH_PICK.size;
     bar.innerHTML =
-        '<span class="dna-batch-tip"><i class="fa-solid fa-arrows-rotate"></i> 勾选角色后批量重做 DNA：每 ' + BATCH_MAX + ' 个一轮</span>'
+        '<span class="dna-batch-tip"><i class="fa-solid fa-arrows-rotate"></i> 勾选角色后批量重做 DNA：每 ' + BATCH_MAX + ' 个一轮，可以多勾</span>'
         + '<span class="dna-batch-acts">'
         + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="all">全选</button>'
         + '<button type="button" class="st-chatu8-btn dna-btn-sm" data-batch="none">全不选</button>'
-        + '<span class="dna-batch-n">已选 ' + cnt + ' / ' + BATCH_MAX + '</span>'
+        + '<span class="dna-batch-n">已选 ' + cnt + ' 个'
+        + (cnt > BATCH_MAX ? (' · 分 ' + Math.ceil(cnt / BATCH_MAX) + ' 轮') : '')
+        + '</span>'
         + '<select class="st-chatu8-select dna-batch-preset" data-batch="preset" title="用「手动生成」那套上下文预设，跟档案库那套互不影响">' + opts + '</select>'
         + '<button type="button" class="st-chatu8-btn" data-batch="run"' + (cnt ? '' : ' disabled') + ' title="'
         + (cnt ? ('把这 ' + cnt + ' 个角色按当前模板重新生成一遍') : '先勾上要重做的角色') + '">'
@@ -14729,7 +14726,8 @@ async function runBatchRefresh() {
        跑一轮下来一个都没改，看着像没生效。跑完原样恢复，不动用户的设置。 */
     const prevUpdateExisting = S.updateExisting;
     S.updateExisting = true;
-    let ok = 0, fail = 0, roundNo = 0;
+    let ok = 0, fail = 0, roundNo = 0, doneN = 0;
+    const total = names.length;
     try {
         for (const batch of rounds) {
             roundNo++;
@@ -14782,6 +14780,11 @@ async function runBatchRefresh() {
             }
             BATCH_PICK = new Set(BATCH_PICK);
             for (const nm of batch) BATCH_PICK.delete(nm);   /* 重做完的从勾选里摘掉 */
+            /* 进度按「已处理 / 总数」报，跟用户看到的 5/10 → 10/10 对得上 */
+            doneN += batch.length;
+            dnaBanner('批量重做中 ' + doneN + '/' + total, 'run');
+            toast('批量重做进度 ' + doneN + '/' + total);
+            log('批量重做进度 ' + doneN + '/' + total + '（第 ' + roundNo + '/' + rounds.length + ' 轮完成）');
             try { renderList(); } catch (e) { /* 忽略 */ }
         }
     } finally {
@@ -15805,7 +15808,7 @@ function boot() {
     renderReqBreak();
     setTimeout(installSendHooks, 5000);
     setTimeout(installSendHooks, 20000);
-    log('档案库已加载 v4.0.0 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
+    log('档案库已加载 v4.0.1 · 独立版（只读智绘姬配置，内置存储 + 上下文预设）');
 }
 
 /* 智绘姬重载页签内容时会把我们的页签冲掉，这里兜底重新挂载 */
@@ -16002,6 +16005,10 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.0.1', date: '2026-12-13', changes: [
+        '修正：档案库批量重做里的「5 个」是一轮送几个，不是勾选上限。现在全选会把所有角色都勾上（勾 10 个就分 2 轮跑，勾 23 个分 5 轮），工具栏会显示「已选 N 个 · 分 M 轮」。',
+        '批量重做过程中按「已处理 / 总数」报进度：勾 10 个就是第一轮跑完显示 5/10、第二轮跑完 10/10。'
+    ] },
     { version: '4.0.0', date: '2026-12-13', changes: [
         '档案模板改成 17 字段：核心DNA 拆成「头部DNA / 上半身DNA / 下半身DNA」（头部专门记录脸型、脸部轮廓细节、发型、发色、发饰这些），服装DNA 拆成「上半身服装 / 下半身服装」，外貌串 / 服装串 拆成四个串——上半身服装串里带上了头部描写。',
         '三份内置上下文预设各新增一份「· 分部位版」，旧的十二段版原样保留，六份一起装、随时能切；没有已选预设时默认落在分部位版。',
@@ -16484,7 +16491,7 @@ function renderDnaChangelog() {
 }
 
 window.__ST_CHATU8_DNA_OPEN__ = openDnaStandalone;
-window.__ST_CHATU8_DNA_VERSION__ = '4.0.0';
+window.__ST_CHATU8_DNA_VERSION__ = '4.0.1';
 /* 版本检查：启动 8 秒后查一次，之后每 6 小时一次；有新版就亮红点 */
 setTimeout(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 8000);
 setInterval(() => { try { checkDnaUpdate(false); } catch (e) { /* 忽略 */ } }, 6 * 60 * 60 * 1000);

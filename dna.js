@@ -103,8 +103,8 @@ const DEFAULTS = {
     /* 字段锁：{ 字段名: true }。锁住的字段 AI 不改写、手动也不能编辑。
        按字段名存（不按人物），所以模板里加了新字段也能单独锁。 */
     fieldLocks: {},
-    /* 发送字段勾选：{ 字段名: false } 表示这个字段不跟着「发送数据」发出去。
-       没记录的字段 = 照常发送，所以默认是空表（全发）。
+    /* 发送字段勾选：{ 字段名: true/false } 记录这个字段跟不跟着「发送数据」发出去。
+       没记录的字段走默认：SEND_DEFAULT_OFF_FIELDS 里那几个默认不发，其它照常发。
        只影响「发送数据」这一条路，自动记录那边照旧读全部字段。 */
     sendFields: {},
     /* 「发送数据」页签：挑世界书条目，勾上的条目正文会作为【世界书数据】拼进
@@ -1639,10 +1639,10 @@ function restoreChatu8RegexUI(scene) {
    两样都从那边原样读，这里不再自己写一份。 */
 /* 档案字段：与「重要角色表」的列一一对应（row_id 是表格行号，不进档案内容）。
    这个数组同时决定写入顺序、复制顺序和详情里的展示顺序。 */
-const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '本名'];
+const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '本名', '上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
 
 const FIELD_RULES = [
-    "只输出这 13 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 头部DNA / 上半身DNA / 下半身DNA / 上半身服装 / 下半身服装 / 本名，",
+    "只输出这 17 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 头部DNA / 上半身DNA / 下半身DNA / 上半身服装 / 下半身服装 / 本名 / 上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串，",
     "一个都不许少，也不许自己增加别的字段（不要性格、身份、关系、能力、好感度这类）。",
     "允许留空的是「别称」：正文没提到小名外号就写空字符串，但这个键必须存在。",
     "「同人标签」也必须有值：判断得出出处就写「作品tag, 角色tag」，原创角色或判不出来的整栏写「无」，不许留空。",
@@ -1739,7 +1739,29 @@ const FIELD_RULES = [
     "- 连衣裙、长袍的下摆已经在上半身服装的「连体」记过，这一栏不重复记，下身主层写 {same as 连体}。",
     "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
     "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
-    ""
+    "",
+    "【上半身外貌串】由头部DNA + 上半身DNA 拼装好的上半身外貌生图提示词，供生图逐字复制，禁止生图时重新拼装。",
+    "固定前缀逐字为「这是生图的上半身外貌提示词：」，冒号后紧跟拼装结果，前缀一个字都不许改。",
+    "- 先头部DNA、再上半身DNA，按各自字段顺序拼装，只保留英文Tag与中文精确短语，逗号分隔，串首带性别前缀（girl / boy）；",
+    "  {none} 的字段跳过；发型整串只写一次，一律取「当前发型」的值：当前发型有实际内容时只写它，不再拼「主发型」与「顶部/后部特征」；",
+    "  当前发型{同初始} 时才写「主发型」（必要时带上顶部/后部特征）；临时发型把对应Tag追加在串末。",
+    "  把主发型、顶部/后部特征、当前发型同时拼进一条串里视为作废，必须整串重写。",
+    "- 瞳色写当前可见的瞳色：戴美瞳写美瞳颜色，不写被遮住的真实瞳色。",
+    "- 禁止候选同义词并列、自造复合词、遗漏任何已记录的字段。",
+    "",
+    "【下半身外貌串】由下半身DNA 拼装好的下半身外貌生图提示词，前缀逐字为「这是生图的下半身外貌提示词：」，拼装规则同上半身外貌串。",
+    "",
+    "【上半身服装串】由上半身服装拼装好的上半身服装生图提示词，前缀逐字为「这是生图的上半身服装提示词：」。",
+    "- 11 个槽位逐件组装，每件取 款式/子型 + 颜色 + 长度/结构 + 材质 + 图案/标志细节，全部逐件列出，逗号分隔。",
+    "- 串首必须先写头部描写：发色、发型、发长、发饰、瞳色、脸型按头部DNA 的实际值拼进来（这几项决定上半身识别度）；发型取「当前发型」的值（{同初始} 时取「主发型」），不重复写主发型与顶部/后部特征，再写服装。",
+    "- 不含内衣上身、眼部槽位；妆容/唇妆有实际值才写，素颜与自然唇色不写。",
+    "- 不含任何临时状态（敞开/湿透等）；【签名件】标注不进入串。",
+    "",
+    "【下半身服装串】由下半身服装拼装好的下半身服装生图提示词，前缀逐字为「这是生图的下半身服装提示词：」，组装规则同上半身服装串，但不写头部描写。",
+    "",
+    "【四串与分部位DNA的同步】头部DNA、上半身DNA、下半身DNA、上半身服装、下半身服装任何一项有更新，必须同步完整重写对应串：",
+    "上半身外貌串对应头部DNA + 上半身DNA，下半身外貌串对应下半身DNA，上半身服装串对应头部DNA + 上半身服装，下半身服装串对应下半身服装，逐项一致，缺一项视为作废。",
+    "旧档案缺这四串、或只有旧的「外貌串 / 服装串」时，按现有分部位DNA、分部位服装一次性拼装补齐后锁定。"
 ];
 
 function batchPrompt(text, pack, framed = false) {
@@ -1838,8 +1860,8 @@ const COLLECT_RULES = [
 
 const JSON_TEMPLATE = [
     '[',
-    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"甲"},',
-    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"乙"}',
+    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"甲","上半身外貌串":"这是生图的上半身外貌提示词：girl, …","下半身外貌串":"这是生图的下半身外貌提示词：girl, …","上半身服装串":"这是生图的上半身服装提示词：girl, silver hair, …","下半身服装串":"这是生图的下半身服装提示词：…"},',
+    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"乙","上半身外貌串":"这是生图的上半身外貌提示词：boy, …","下半身外貌串":"这是生图的下半身外貌提示词：boy, …","上半身服装串":"这是生图的上半身服装提示词：boy, …","下半身服装串":"这是生图的下半身服装提示词：…"}',
     ']'
 ].join('\n');
 
@@ -2667,13 +2689,13 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.1';
+const BUILTIN_PRESET_VER = 'v4.2.2';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
    并弹一条 10 秒的横幅提醒去切上下文预设。新装的用户本来就是这份，不打扰。
    —— 内置默认模板（dnaTemplate = ''）永远等于最新版，所以新装的人不需要任何迁移。 */
-const TPL_SEED_VER = 'v4.2.0';
+const TPL_SEED_VER = 'v4.2.2';
 
 /* 升级提示浮层：横幅是单行 + 省略号，长文案会被截断，所以这条用独立的多行浮层，
    挂 10 秒自动收起来，也能点右上角 × 手动关掉。 */
@@ -2734,34 +2756,25 @@ function upgradeTemplateOnce() {
     }
     saveSettings(true);
     if (removed.length) log('已删除旧字段结构的模板：' + removed.join('、') + '（现在统一用内置最新的 ' + DNA_FIELDS.length + ' 字段模板）');
-    /* 四串已从模板删除：把旧档案里这四栏的内容一起清掉，详情页不再挂着没用的旧字段 */
-    const STRIP_FIELDS = ['上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串', '外貌串', '服装串'];
-    let stripped = 0;
+    /* 四串回到模板里：13 字段版档案这四栏是空的，提示一句交给批量重做补 */
+    let blankFour = 0;
     for (const bk of Object.keys(S.records || {})) {
         const bag = S.records[bk];
         if (!bag || !bag.entries) continue;
         for (const ek of Object.keys(bag.entries)) {
             const rec = bag.entries[ek];
             if (!rec || typeof rec !== 'object') continue;
-            for (const f of STRIP_FIELDS) {
-                if (f in rec) { delete rec[f]; stripped++; }
-            }
+            if (!String(rec['上半身外貌串'] == null ? '' : rec['上半身外貌串']).trim()) { blankFour++; }
         }
     }
-    if (stripped) log('已清掉旧档案里的外貌串 / 服装串字段：' + stripped + ' 处');
-    /* 照片提示词的勾选里也可能还留着这四个名字 */
-    if (Array.isArray(S.photoPick)) {
-        const before = S.photoPick.length;
-        S.photoPick = S.photoPick.filter((k) => STRIP_FIELDS.indexOf(k) < 0);
-        if (S.photoPick.length !== before) log('已从「照片提示词」勾选里去掉四串');
-    }
+    if (blankFour) log('其中 ' + blankFour + ' 份档案还没有四串，勾选后点「批量重做」即可按分部位 DNA 与服装把串拼回来');
     saveSettings(true);
-    log('内置模板结构已升级到 ' + TPL_SEED_VER + '（' + DNA_FIELDS.length + ' 字段：核心DNA 拆成头部/上半身/下半身、服装拆成上下半身，四串已删除）');
+    log('内置模板结构已升级到 ' + TPL_SEED_VER + '（' + DNA_FIELDS.length + ' 字段：核心DNA 拆成头部/上半身/下半身、服装拆成上下半身、两串拆成四串）');
 
     /* 悬浮提示条挂 10 秒：模板已经自动切好了，但上下文预设是另一套选择，得用户自己切 */
     const tip = '已更新到最新版：档案模板与上下文预设都换成 '
-        + DNA_FIELDS.length + ' 字段版（四串已删除），旧版模板和旧版内置预设已经自动删掉了。'
-        + '旧档案里的外貌串 / 服装串内容也已清空；需要补新字段可在档案库勾选后点「批量重做」。';
+        + DNA_FIELDS.length + ' 字段的分部位版（外貌串 / 服装串已恢复），旧版模板和旧版内置预设已经自动删掉了。'
+        + '缺四串的旧档案可在档案库勾选后点「批量重做」，AI 会按分部位 DNA 与服装把四串拼回来。';
     /* 等 1.5 秒再弹：启动瞬间面板还在挂载，太早弹用户可能正看着别的地方 */
     setTimeout(() => {
         try { showUpgradeTip(tip, 10000); } catch (e) { /* 浮层起不来不影响功能 */ }
@@ -9934,8 +9947,8 @@ function photoEntries() {
 
 /* 提示词：先拿给生图用的那几栏（分部位的四串），没有再退回描述栏 */
 /* 手选：拿档案里的哪几栏拼生图提示词。选择记在设置里，换角色也沿用。
-   默认五栏全要：分部位 DNA 与分部位服装，只取上半身会丢掉腿脚，只取下半身会丢掉脸。 */
-const PHOTO_PICK_DEFAULT = ['头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装'];
+   拆成上半身/下半身之后默认四串全要：只取上半身会丢掉腿脚，只取下半身会丢掉脸。 */
+const PHOTO_PICK_DEFAULT = ['上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
 
 function photoPickList() {
     if (!Array.isArray(S.photoPick)) S.photoPick = PHOTO_PICK_DEFAULT.slice();
@@ -9988,9 +10001,9 @@ function photoPromptFor(rec) {
     }
     if (parts.length) return parts.join('，');
     /* 勾的那几栏这个角色恰好都是空的：退回默认规则，别让提示词空着 */
-    /* 勾的栏全空时的兜底：分部位 DNA / 服装 → 旧两串（旧档案）→ 自然语言描述栏 */
-    const ext = g('头部DNA') || g('上半身DNA') || g('下半身DNA') || g('外貌串') || g('外貌特征');
-    const wear = g('上半身服装') || g('下半身服装') || g('服装串') || g('当前衣着/装扮');
+    /* 勾的栏全空时的兜底：新四串 → 旧两串（旧档案）→ 自然语言描述栏 */
+    const ext = g('上半身外貌串') || g('下半身外貌串') || g('外貌串') || g('外貌特征');
+    const wear = g('上半身服装串') || g('下半身服装串') || g('服装串') || g('当前衣着/装扮');
     if (ext) parts.push(ext);
     if (wear) parts.push(wear);
     if (!parts.length) {
@@ -10372,7 +10385,7 @@ const PANEL_HTML = `
       <div class="st-chatu8-field-col">
         <label>发送给 AI 的字段 <span class="dna-count" data-dna="sendFieldsCount">0 / 0</span></label>
         <div class="dna-sendfields" data-dna="sendFields"></div>
-        <div class="dna-hint">勾上的才会跟着<b>「发送数据」</b>一起发出去。不勾的字段档案里照样留着，编辑器里照样能改，自动记录也照旧读全部字段。姓名不勾也没关系——档案块的标题本来就写着名字。</div>
+        <div class="dna-hint">勾上的才会跟着<b>「发送数据」</b>一起发出去。不勾的字段档案里照样留着，编辑器里照样能改，自动记录也照旧读全部字段。姓名不勾也没关系——档案块的标题本来就写着名字。外貌特征、当前衣着/装扮和四条生图串默认不发送（内容跟分部位 DNA / 服装重复，白占上下文），需要发就手动打开。</div>
       </div>
       <div class="st-chatu8-field-col">
         <label>当前模板内容（只读，点「编辑模板」改）</label>
@@ -10854,7 +10867,7 @@ const PANEL_HTML = `
       </div>
       <div class="st-chatu8-field-col">
         <label>生图提示词（可以自己改）</label>
-        <textarea class="st-chatu8-textarea dna-mono" data-dna="photoPrompt" rows="5" placeholder="选一个角色，这里会自动填上他的 DNA / 服装"></textarea>
+        <textarea class="st-chatu8-textarea dna-mono" data-dna="photoPrompt" rows="5" placeholder="选一个角色，这里会自动填上他的外貌串 / 服装串"></textarea>
         <div class="dna-hint dna-hint-inline">
           <button class="st-chatu8-btn dna-btn-sm" data-dna="photoRefill"><i class="fa-solid fa-rotate"></i>按档案重新填写</button>
           <button class="st-chatu8-btn dna-btn-sm" data-dna="photoClear">清空</button>
@@ -13355,7 +13368,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.1';
+const DNA_VERSION = '4.2.2';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -14878,13 +14891,8 @@ function buildBatchText(names, olds) {
 const LEGACY_FIELD_MAP = {
     '核心DNA': ['头部DNA', '上半身DNA', '下半身DNA'],
     '服装DNA': ['上半身服装', '下半身服装'],
-    /* 四串与旧两串已从模板删除：不再有对应新字段，直接清掉 */
-    '外貌串': [],
-    '服装串': [],
-    '上半身外貌串': [],
-    '下半身外貌串': [],
-    '上半身服装串': [],
-    '下半身服装串': []
+    '外貌串': ['上半身外貌串', '下半身外貌串'],
+    '服装串': ['上半身服装串', '下半身服装串']
 };
 
 /* 重做成功后把旧字段从这条档案里清掉，免得详情页同时出现新旧两套。
@@ -15347,17 +15355,25 @@ function renderList() {
 }
 
 /* ---------- 发送字段勾选 ---------- */
-/* 没记录过 = 发。姓名永远发：档案块没有名字，AI 认不出这条是谁。 */
+/* 这几个字段默认不发：四串是给生图逐字复制用的，外貌特征与当前衣着/装扮是自然语言描述，
+   发出去只会跟分部位 DNA / 分部位服装重复一遍、白占上下文。档案里照样保留，
+   自动记录照旧读写全部字段；用户在模板页签里手动打开过就照他的来。 */
+const SEND_DEFAULT_OFF_FIELDS = ['外貌特征', '当前衣着/装扮', '上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
+
+/* 没记录过就走默认值。姓名永远发：档案块没有名字，AI 认不出这条是谁。 */
 function sendFieldOn(k) {
     const bag = S.sendFields || {};
-    return bag[k] !== false;
+    if (k in bag) return bag[k] !== false;
+    if (k === '姓名') return true;
+    return SEND_DEFAULT_OFF_FIELDS.indexOf(k) < 0;
 }
 
 function setSendField(k, on) {
     if (!k) return;
     if (!S.sendFields || typeof S.sendFields !== 'object' || Array.isArray(S.sendFields)) S.sendFields = {};
-    if (on) delete S.sendFields[k];
-    else S.sendFields[k] = false;
+    /* 显式记下 true/false，而不是「记 false / 删记录」：默认不发的那几个字段，
+       用户手动打开后必须真的存住，不然下次又被打回默认关闭。 */
+    S.sendFields[k] = !!on;
     saveSettings(true);
 }
 
@@ -16469,6 +16485,13 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.2', date: '2026-12-14', changes: [
+        '档案模板恢复 17 字段：上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串 重新放回模板与输出格式，4.2.0 的删字段改动整体回滚。',
+        '「发送给 AI 的字段」默认关掉六栏：外貌特征、当前衣着/装扮、上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串。这几栏跟分部位 DNA 与分部位服装讲的是同一件事，发出去白占上下文；档案里照样保留、编辑器照样能改、自动记录照旧读写全部字段，模板页签里手动打开一次就会被记住。',
+        '四串的发型改为只写一次：外貌串与上半身服装串里的发型一律取头部DNA「当前发型」的值，当前发型写 {same as initial} 时才用「主发型」（必要时带上顶部/后部特征）；不再把主发型、顶部/后部特征、当前发型重复拼进同一条串，重复即视为作废要整串重写。内置模板规则与三份预设的 §2.8 / §2.9 同步。',
+        '四份内置预设恢复到 17 字段版（§2.8~§2.10 的四串拼装规则、输出格式 JSON 的四个键、任务确认、批量重做搬运表全部回齐），手动生成与同人库两份同时保留 4.2.1 的思考约束（思考只写名单、200 字上限、不许打草稿、补全规则去矛盾），字段计数统一写 17。',
+        '升级处理：内置模板结构版本升到 v4.2.2，13 字段那份自定义模板自动删除并切回内置 17 字段版；不再清空档案里的四串，缺四串的旧档案会在日志里报数量，交给「批量重做」按分部位 DNA 与服装补齐。'
+    ] },
     { version: '4.2.1', date: '2026-12-13', changes: [
         '修「手动生成」「同人库」两份内置预设的输出截断：模型把整份档案在思考里先打一遍草稿，等真要写 <dna> 块时输出额度已经用完，于是只收到思考、没有档案。现在思考有 200 字硬上限、每个角色只占一行，并且严禁在思考里预写或复述任何字段的值。',
         '补全规则不再自相矛盾：资料没写时推定一个具体值就是规则授权的补全，不算编造，一次选定即锁定；角色分量、前后矛盾取哪一处、人形 / 兽形判定这些「写进思考」的要求全部压成一行；「性别/年龄」列写中文数字、头部DNA 的年龄栏写英文阶段 Tag，两处格式不同不必对齐。',

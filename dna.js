@@ -197,6 +197,7 @@ const DEFAULTS = {
     stProxyLib: false,         // 档案库（自动记录）
     stProxyGen: false,         // 手动生成
     stProxyRanobe: false,      // 同人资料库
+    stProxyBatch: false,       // 批量重做
     ipTagMigrated: false,      // 档案字段「ip」改名「同人标签」的旧数据迁移只做一次
 };
 
@@ -332,6 +333,7 @@ function loadSettings() {
     if (typeof out.llmProfile !== 'string') out.llmProfile = '';
     if (typeof out.llmProfileGen !== 'string') out.llmProfileGen = '';
     if (typeof out.llmProfileBatch !== 'string') out.llmProfileBatch = '';
+    if (typeof out.stProxyBatch !== 'boolean') out.stProxyBatch = false;
     if (!out.presetsBatch || typeof out.presetsBatch !== 'object' || Array.isArray(out.presetsBatch)) out.presetsBatch = {};
     if (typeof out.batchPresetName !== 'string') out.batchPresetName = '';
     if (typeof out.batchPresetEnabled !== 'boolean') out.batchPresetEnabled = true;
@@ -6040,17 +6042,19 @@ async function readOpenAIStream(res, onDelta, signal) {
 function stProxyOn(scope) {
     if (scope === 'gen') return !!S.stProxyGen;
     if (scope === 'ranobe') return !!S.stProxyRanobe;
+    if (scope === 'batch') return !!S.stProxyBatch;
     return !!S.stProxyLib;
 }
 function setStProxy(scope, on) {
     if (scope === 'gen') S.stProxyGen = !!on;
     else if (scope === 'ranobe') S.stProxyRanobe = !!on;
+    else if (scope === 'batch') S.stProxyBatch = !!on;
     else S.stProxyLib = !!on;
     saveSettings(true);
     renderStProxyBtns();
 }
 function renderStProxyBtns() {
-    ['lib', 'gen', 'ranobe'].forEach((scope) => {
+    ['lib', 'gen', 'ranobe', 'batch'].forEach((scope) => {
         const on = stProxyOn(scope);
         document.querySelectorAll('[data-dna="' + dkey(scope, 'stProxy') + '"]').forEach((b) => {
             b.classList.toggle('is-on', on);
@@ -13640,6 +13644,16 @@ function bindPanel() {
                 setTimeout(() => { renderLib('ranobewb').catch(() => { /* 同上 */ }); }, 0);
             }
         }
+        /* 手动生成：角色管理 / 服装预设可能在智绘姬那边刚改过，切过去重新读一遍 */
+        if (name === 'gen') {
+            try {
+                genCharsCache = chatu8CharPresets();
+                genOutfitsCache = chatu8OutfitPresets();
+                renderGenChars();
+                renderGenOutfits();
+                renderGenInfo();
+            } catch (e) { /* 智绘姬配置还没就绪就先空着 */ }
+        }
         /* 角色照片：切过去就重新拉一遍档案库（别的地方刚记完也能看到） */
         if (name === 'photo') {
             try { renderPhotoChars(true); } catch (e) { /* 档案库还没准备好就先空着 */ }
@@ -14371,7 +14385,7 @@ function bindPanel() {
     if (doUpdBtn) doUpdBtn.addEventListener('click', () => applyDnaUpdate());
     renderUpdateState(S.remoteVersion || '', !!S.updateAvailable, 'init');
     try {
-        ['lib', 'gen', 'ranobe'].forEach((sc) => {
+        ['lib', 'gen', 'ranobe', 'batch'].forEach((sc) => {
             const pb = tab.querySelector('[data-dna="' + dkey(sc, 'stProxy') + '"]');
             if (!pb) return;
             pb.addEventListener('click', () => {
@@ -16225,6 +16239,8 @@ function onChatChanged() {
             if (!cur) return;
             if (cur.dataset.sub === 'ranobe') await renderLib('ranobewb');
             if (cur.dataset.sub === 'send') await loadSendSource();
+            /* 角色照片：换卡后当前档案库变了，下拉与提示词跟着换成新库 */
+            if (cur.dataset.sub === 'photo') { renderPhotoChars(); photoFillPrompt(); }
         } catch (e) { /* 页签还没挂上就算了 */ }
     })();
     /* 换存档后让用户看得见现在用的是哪一份档案库 */

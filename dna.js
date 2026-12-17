@@ -13374,7 +13374,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.3';
+const DNA_VERSION = '4.2.4';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16503,6 +16503,11 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.4', date: '2026-12-17', changes: [
+        '修「手动生成」：切到该页签时重新读取角色管理与服装预设，智绘姬那边刚改过的条目不用再刷新页面就能看到。',
+        '修「角色照片」：切换角色卡后若正停在该页签，下拉列表与提示词立刻换成新卡对应的档案库，不再停留在上一张卡的内容。',
+        '修「批量重做」的酒馆后端代理开关：补上独立开关（之前按钮没有绑定点击，点了没反应，或串到档案库页签的开关上），现在可单独开关并生效。'
+    ] },
     { version: '4.2.3', date: '2026-12-14', changes: [
         '头部DNA 删掉「发长」这一栏：从 25 项变 24 项（23 个固定字段 + 末尾「当前发型」快照），头部 / 上半身 / 下半身三处 DNA 的总计数随之从 43 项改成 42 项；编号列表与兽形字段名对照表已全部顺延重排。',
         '头发的长度改由发型承担：「主发型」和「当前发型」必须写成一个长度 Tag 加一个造型 Tag（例 主发型{waist-length hair, straight hair}、当前发型{long hair, twintails}），同一栏里不许出现两个互相矛盾的长度 Tag，四条生图串也不再单独拼一段发长——原先「发长{long hair}」碰上「主发型{very long hair}」出图就会自己打架。',

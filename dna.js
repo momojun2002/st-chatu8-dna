@@ -2693,7 +2693,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.5';
+const BUILTIN_PRESET_VER = 'v4.2.6';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -2824,8 +2824,10 @@ async function ensureDefaultPreset(force) {
                 log('已移除上一版内置预设「' + legacy + '」');
             }
         }
-        /* 装内置默认预设这一次，顺手把它切成当前用的那份（只此一次，之后你手动选什么就是什么） */
-        S.presetName = (S.presetName && S.presets[S.presetName]) ? S.presetName : (newNames[0] || names[0]);
+        /* 内置预设改版后强制切到最新内置预设：不管之前选的是哪份、有没有设默认、有没有按卡单独选 */
+        S.presetName = newNames[0] || names[0];
+        S.defaultPresetLib = S.presetName;
+        S.presetNameByCard = {};
         S.presetEnabled = true;
         S.seedPreset = DEFAULT_PRESET_FILE_V2;
         S.seedPresetVer = BUILTIN_PRESET_VER;
@@ -2880,8 +2882,9 @@ async function ensureDefaultGenPreset(force) {
                 log('已移除旧版内置预设「' + legacy + '」');
             }
         }
-        /* 装这一次顺手切成当前用的那份；旧的已经删掉了，已选失效就落到分部位版 */
-        S.genPresetName = (S.genPresetName && S.presetsGen[S.genPresetName]) ? S.genPresetName : (newNames[0] || names[0]);
+        /* 内置预设改版后强制切到最新内置预设（不管之前选的是哪份、有没有设默认） */
+        S.genPresetName = newNames[0] || names[0];
+        S.defaultPresetGen = S.genPresetName;
         S.genPresetEnabled = true;
         S.seedGenPreset = DEFAULT_GEN_PRESET_FILE_V2;
         S.seedGenPresetVer = BUILTIN_PRESET_VER;
@@ -2913,7 +2916,9 @@ async function ensureDefaultRanobePreset(force) {
                 log('已移除旧版内置预设「' + legacy + '」');
             }
         }
-        S.ranobePresetName = (S.ranobePresetName && S.presetsRanobe[S.ranobePresetName]) ? S.ranobePresetName : (newNames[0] || names[0]);
+        /* 内置预设改版后强制切到最新内置预设（不管之前选的是哪份、有没有设默认） */
+        S.ranobePresetName = newNames[0] || names[0];
+        S.defaultPresetRanobe = S.ranobePresetName;
         S.ranobePresetEnabled = true;
         S.seedRanobePreset = DEFAULT_RANOBE_PRESET_FILE_V2;
         S.seedRanobePresetVer = BUILTIN_PRESET_VER;
@@ -13374,7 +13379,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.5';
+const DNA_VERSION = '4.2.6';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16503,6 +16508,10 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.6', date: '2026-12-18', changes: [
+        '内置预设改版后强制切换到最新内置预设：自动记录、手动生成、同人资料库三套都换成最新内置那份并启用，不再保留旧的当前选择、默认预设或按卡选择（不管有没有锁定、改过或自己导入过同名预设）。',
+        '内置预设版本升到 v4.2.6：更新后三套内置预设自动重装并强制切换。'
+    ] },
     { version: '4.2.5', date: '2026-12-18', changes: [
         '三份内置预设（记录版 / 建档版 / 同人版）的输出模板新增第 4 条：只允许输出思考标签、档案容器、<dna>、<disclaimer> 四种标签，严禁任何额外标签或自造容器名（如把容器写成 <images>）；「输出格式确认」条目同步补一句。',
         '删掉三份预设配置中心里没用的「生图数量」变量及其在工具引导条目中的残留引用。',

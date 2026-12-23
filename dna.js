@@ -107,6 +107,7 @@ const DEFAULTS = {
        没记录的字段走默认：SEND_DEFAULT_OFF_FIELDS 里那几个默认不发，其它照常发。
        只影响「发送数据」这一条路，自动记录那边照旧读全部字段。 */
     sendFields: {},
+    atlasScenes: {},
     /* 「发送数据」页签：挑世界书条目，勾上的条目正文会作为【世界书数据】拼进
        自动生成（档案库记录）的提示词，位置在【剧情正文】后面。 */
     sendSource: 'st',          // st = 酒馆世界书（书 + 条目）；chatu8 = 智绘姬世界书
@@ -1698,7 +1699,7 @@ const FIELD_RULES = [
     "   正确：发色{silver hair}; 前发/刘海{blunt bangs}; 当前发型{same as initial};",
     "   错误：发色{银发}; 前发/刘海{齐刘海}; 当前发型{同初始};",
     "   —— 中文字段名在花括号外面，花括号里面一律英文，这是固定写法。",
-    "顺序：发色;发色细节;前发/刘海;主发型;鬓发/侧发;顶部/后部特征;发质;发饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;脸部轮廓细节;眉毛;睫毛;鼻型;唇型;面部印象;永久面部标记及位置;肤色;年龄;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
+    "顺序：发色;发色细节;前发/刘海;主发型;鬓发/侧发;顶部/后部特征;发质;发饰/配饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;脸部轮廓细节;眉毛;睫毛;鼻型;唇型;面部印象;永久面部标记及位置;肤色;年龄;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
     "规则：",
     "- {none} 只表示「已确认不存在或确实不适用」，不能因为正文没写就写 none。",
     "- 正文没写的外貌关键项，要依据人物种族、年龄段、身份、性格、时代、整体设计一次性合理补全并锁定。",
@@ -1734,13 +1735,13 @@ const FIELD_RULES = [
     "- 同一个槽位有多件衣物时写成 槽位名1、槽位名2，每件各占一个花括号；连衣裙、长袍等连体衣物只在「连体」记一次，记在这一栏。",
     "- 只有经过完整穿搭判断后确认没有该物件，才写 {none}；正文没提的要在不影响设定时合理补全并锁定，不许写 unknown。",
     "- 妆容与唇妆写当前实际视觉，素颜写 no makeup、自然唇色写 natural lips。",
-    "- 「头部」槽记帽子、发带、头纱这类当前实际戴着的穿戴物；头部DNA 的「发饰」记角色默认身份资料，两处分工不同，不要互相抄。",
-    "- 决定角色辨识度的配饰在槽位值末尾加【签名件】。",
+    "- 「头部」槽记帽子、发带、头纱这类当前实际戴着的穿戴物；头部DNA 的「发饰/配饰」记角色默认身份资料，两处分工不同，不要互相抄。",
+    "- 决定角色辨识度的配饰在槽位值末尾加[signature]。",
     "",
     "【下半身服装】按 6 个槽位顺序逐件记录，格式与六项规则同【上半身服装】。",
     "顺序：内衣下身;下身主层;腿部穿着;腿部可见状态;足部;腰部",
     "规则：",
-    "- 连衣裙、长袍的下摆已经在上半身服装的「连体」记过，这一栏不重复记，下身主层写 {same as 连体}。",
+    "- 连衣裙、长袍的下摆已经在上半身服装的「连体」记过，这一栏不重复记，下身主层写 {same as one-piece}。",
     "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
     "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
     "",
@@ -1757,9 +1758,9 @@ const FIELD_RULES = [
     "",
     "【上半身服装串】由上半身服装拼装好的上半身服装生图提示词，前缀逐字为「这是生图的上半身服装提示词：」。",
     "- 11 个槽位逐件组装，每件取 款式/子型 + 颜色 + 长度/结构 + 材质 + 图案/标志细节，全部逐件列出，逗号分隔。",
-    "- 串首必须先写头部描写：发色、发型、发饰、瞳色、脸型按头部DNA 的实际值拼进来（这几项决定上半身识别度）；发型取「当前发型」的值（{同初始} 时取「主发型」），长度已经含在发型 Tag 里、不再单列发长，不重复写主发型与顶部/后部特征，再写服装。",
+    "- 串首必须先写头部描写：发色、发型、发饰/配饰、瞳色、脸型按头部DNA 的实际值拼进来（这几项决定上半身识别度）；发型取「当前发型」的值（{同初始} 时取「主发型」），长度已经含在发型 Tag 里、不再单列发长，不重复写主发型与顶部/后部特征，再写服装。",
     "- 不含内衣上身、眼部槽位；妆容/唇妆有实际值才写，素颜与自然唇色不写。",
-    "- 不含任何临时状态（敞开/湿透等）；【签名件】标注不进入串。",
+    "- 不含任何临时状态（敞开/湿透等）；[signature]标注不进入串。",
     "",
     "【下半身服装串】由下半身服装拼装好的下半身服装生图提示词，前缀逐字为「这是生图的下半身服装提示词：」，组装规则同上半身服装串，但不写头部描写。",
     "",
@@ -1775,7 +1776,7 @@ function batchPrompt(text, pack, framed = false) {
     lines.push('你是人物档案生成器。下面给你一段剧情正文，请把正文里出现过的人物整理成固定格式的档案。');
     lines.push('');
     lines.push('【谁要收录】');
-    lines.push('· 正文里出现了具体名字、或者有专指称谓的人物都要收录，一个都不要漏。');
+    lines.push('· 只收录实际出场且有名字或明确姓氏的人物，只有称谓不收录。');
     lines.push('· 没有名字的泛称不要收录：士兵、守卫、侍女、人群、路人甲、众人、老板、酒保、摊贩之类。');
     lines.push('· 只是被顺口提一句、并没有真正出场的人物不要收录。');
     lines.push('');
@@ -1854,7 +1855,7 @@ const PRESET_TOKENS = [
 /* 收录规则 / 输出格式的内置副本：预设里用 {{收录规则}} {{输出格式}} 引用时填这个 */
 const COLLECT_RULES = [
     '· 正文里出现具体名字的人物，全部收录，一个都不许漏。',
-    '· 只有专指称谓、但明确指向某个具体人物的，也收录，姓名写那个称谓。',
+    '· 只有称谓而无姓名或姓氏的人物不收录。',
     '· 泛称、群体（士兵、守卫、侍女、人群、路人甲、众人、老板、酒保、摊贩）一律不收录。',
     '· 只被顺口提一句、并没有真正出场的人物不收录。',
     '· 正文里用别称（小名、外号）称呼人，也算这个角色出场。',
@@ -2693,7 +2694,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.7';
+const BUILTIN_PRESET_VER = 'v4.2.8';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -5355,26 +5356,9 @@ function dnaPayloadTagNames() {
     return names;
 }
 
-/* 主标签（写进提示词用）：直接读预设里的 {@setvar::payload_tag::XXX@}，
-   读不到才退回默认 dna_archives。
-   注意不能拿 dnaPayloadTagNames() 的最后一个 —— 预设里本来就叫 dna_archives 时不会追加，
-   最后一个是兼容名单里的「DNA记录」，会写错标签。 */
-function primaryPayloadTag() {
-    try {
-        for (const scope of ['lib', 'gen', 'ranobe']) {
-            let bag;
-            try { bag = presetBag(scope) || {}; } catch (e) { continue; }
-            for (const key in bag) {
-                const p = bag[key];
-                if (!p || !Array.isArray(p.entries)) continue;
-                for (const e of p.entries) {
-                    const m = /\{@setvar::payload_tag::([^@}\s]+)@\}/i.exec(String((e && e.content) || ''));
-                    if (m && m[1]) return String(m[1]).trim();
-                }
-            }
-        }
-    } catch (e) { /* 预设没加载就退回默认 */ }
-    return 'dna_archives';
+function primaryPayloadTag(prompt) {
+    const tx = archiveTransports.get(prompt);
+    return tx?.framed ? 'dna_archives' : (tx?.payload || 'dna_archives');
 }
 
 function hasDnaCloseTag(raw) {
@@ -6849,8 +6833,8 @@ async function callAI(prompt, scope, replyMax, onDelta) {
 /* 输出格式硬性要求：每次请求末尾追加一条 system，明确「必须以结束标签收尾」。
    预设里只有 <X>...</X> 这种管道示意、没有硬性要求，部分模型长输出时会把闭合标签吞掉，
    而插件判定截断恰恰就看这个标签 —— 所以这里补一条强指令，缺了就算本轮作废。 */
-function payloadCloseRuleText() {
-    const tag = primaryPayloadTag();
+function payloadCloseRuleText(prompt) {
+    const tag = primaryPayloadTag(prompt);
     /* 只约束「档案数据必须闭合」这一件事。收尾内容（防截断标记之类）一律交给上下文预设决定，
        代码这里不点名任何具体标签 —— 预设以后换方案、社区里别人自己改，都不会被这句话干扰。 */
     return '【输出格式硬性要求】\n'
@@ -6862,7 +6846,7 @@ function payloadCloseRuleText() {
 
 function withPayloadCloseRule(prompt) {
     try {
-        const rule = payloadCloseRuleText();
+        const rule = payloadCloseRuleText(prompt);
         if (Array.isArray(prompt)) {
             /* 补在最后一条，比塞进开头更能压住长输出的收尾 */
             const result = prompt.concat([{ role: 'system', content: rule }]);
@@ -7945,6 +7929,178 @@ window.__DNA_RECORD_FLOOR__ = function (floor) {
     return true;
 };
 
+const atlasHooks = new Map();
+const atlasGroups = {
+    hairColor: ['发色', '发色细节'], eyes: ['瞳色', '眼型', '特殊瞳孔/巩膜'],
+    hairStyle: ['前发/刘海', '主发型', '鬓发/侧发', '顶部/后部特征', '发质', '发饰/配饰', '当前发型'],
+    face: ['脸型', '脸部轮廓细节', '眉毛', '睫毛', '鼻型', '唇型', '面部印象'],
+    marks: ['永久面部标记及位置', '固定妆容/面部彩绘'], base: ['肤色', '年龄', '非人部位']
+};
+function atlasKey(k) {
+    return k.trim().replace(/^发饰(?:\/配饰)?(?:（.*）)?$/, '发饰/配饰').replace(/^非人部位（.*）$/, '非人部位');
+}
+function atlasSlots(text) {
+    const slots = Object.create(null);
+    for (const [, k, v] of String(text || '').matchAll(/([^;；{}\n]+)\{([^{}]*)\}/g)) slots[atlasKey(k)] = v.trim();
+    return slots;
+}
+function atlasTags(values) {
+    return values.filter(v => v && !/^(none|无|同初始|same as initial)$/i.test(v)).join(', ');
+}
+function atlasRole(name, form = '') {
+    const entries = currentEntries();
+    const key = !form && Object.hasOwn(entries, name) ? name :
+        formGroups().get(name)?.find(x => form ? x.info.form === form : !x.info.isSealed)?.name;
+    if (!key) return null;
+    const rec = entries[key], info = formInfo(key);
+    const fields = Object.fromEntries(Object.entries(rec).filter(([k,v]) => !k.startsWith('_') && typeof v === 'string'));
+    const slots = atlasSlots(fields['头部DNA']);
+    const head = { slots };
+    for (const [group, keys] of Object.entries(atlasGroups)) head[group] = atlasTags(keys.map(k => slots[k]));
+    const parts = { head, fanwork: fields['同人标签'] || '', outfitDetails: fields['衣服小细节'] || '', roleProps: fields['角色道具'] || '',
+        body: { upper: fields['上半身DNA'] || '', lower: fields['下半身DNA'] || '' },
+        outfit: { current: fields['当前衣着/装扮'] || '', upper: fields['上半身服装'] || '', lower: fields['下半身服装'] || '' } };
+    return { fullKey:key, baseName:info.base, formName:info.form, isLocked:!!rec._locked, isForced:!!rec._forceSend, fields, headSlots:slots, parts };
+}
+function atlasText(v) {
+    if (v == null) return '';
+    if (typeof v !== 'string') throw new TypeError('需要字符串');
+    return v.trim();
+}
+function atlasApply(fields, patch, sending) {
+    const f = { ...fields }, { head = {}, body = {}, outfit = {} } = patch;
+    const changes = new Map();
+    function setSlot(k,v) {
+        if (v === undefined) return;
+        const key = atlasKey(k), value = atlasText(v);
+        if (!key || /[{};；\n]/.test(key) || /[{}]/.test(value)) throw new Error('槽格式错误');
+        changes.set(key, value || 'none');
+    }
+    for (const [group, keys] of Object.entries(atlasGroups)) {
+        const v = head[group];
+        if (v === undefined) continue;
+        if (v && typeof v === 'object') {
+            for (const [k,val] of Object.entries(v)) {
+                if (!keys.includes(atlasKey(k))) throw new Error('槽分组错误');
+                setSlot(k,val);
+            }
+        } else keys.forEach((k,i) => setSlot(k,i ? null : v));
+    }
+    for (const [k,v] of Object.entries(head.slots || {})) setSlot(k,v);
+    const touched = changes.size > 0;
+    if (touched) {
+        const seen = new Set();
+        let text = (f['头部DNA'] || '').replace(/([^;；{}\n]+)\{([^{}]*)\}/g, (raw,k) => {
+            const key = atlasKey(k);
+            seen.add(key);
+            return changes.has(key) ? `${k}{${changes.get(key)}}` : raw;
+        });
+        for (const [k,v] of changes) if (!seen.has(k) && v !== 'none') text += (text ? '; ' : '') + `${k}{${v}}`;
+        f['头部DNA'] = text;
+    }
+    for (const [k,field] of [['fanwork','同人标签'],['roleProps','角色道具'],['outfitDetails','衣服小细节']]) {
+        if (patch[k] !== undefined) f[field] = atlasText(patch[k]);
+    }
+    const slots = atlasSlots(f['头部DNA']);
+    if (atlasTags([slots['当前发型']])) { delete slots['主发型']; delete slots['顶部/后部特征']; }
+    const headTags = atlasTags(Object.values(slots));
+    const tags = text => text?.includes('{') ? atlasTags(Object.values(atlasSlots(text))) : text;
+    const prompt = (k,values) => {
+        const text = atlasTags(values);
+        f[k] = text ? `这是生图的${k.slice(0,-1)}提示词：${text}` : '';
+    };
+    if (sending && (touched || body.upper !== undefined || body.lower !== undefined)) f['外貌特征'] = '';
+    if (outfit.all !== undefined) f['当前衣着/装扮'] = atlasText(outfit.all);
+    else if (outfit.current !== undefined) f['当前衣着/装扮'] = atlasText(outfit.current);
+    else if (sending && (outfit.upper !== undefined || outfit.lower !== undefined)) f['当前衣着/装扮'] = '';
+    for (const [side,label] of [['upper','上半身'],['lower','下半身']]) {
+        const upper = side === 'upper', dna = label+'DNA', wear = label+'服装';
+        if (body[side] !== undefined) f[dna] = atlasText(body[side]);
+        if (body[side] !== undefined || (upper && touched)) prompt(label+'外貌串', [upper && headTags, tags(f[dna])]);
+        if (outfit.all !== undefined) f[wear] = f[wear+'串'] = '';
+        else {
+            if (outfit[side] !== undefined) f[wear] = atlasText(outfit[side]);
+            if (outfit[side] !== undefined || (upper && (touched || outfit.stripHeadPrefix))) {
+                prompt(wear+'串', [upper && f[wear] && !touched && !outfit.stripHeadPrefix && headTags, tags(f[wear])]);
+            }
+        }
+    }
+    if (sending && touched) f['头部DNA'] = f['头部DNA'].replace(/[^;；{}\n]+\{none\}[;；]?/gi,'').trim();
+    return f;
+}
+function atlasWrite(name, patch, {formName = '', createIfAbsent = false} = {}) {
+    const role = atlasRole(name,formName);
+    if (!role && !createIfAbsent) return {ok:false,reason:'not_found'};
+    if (role?.isLocked) return {ok:false,reason:'locked'};
+    const key = role?.fullKey || (formName ? `${name}·${formName}[${formGroups().has(name) ? '非当前' : '当前'}]` : name);
+    if (!name || typeof key !== 'string' || key in Object.prototype) return {ok:false,reason:'invalid_name'};
+    const before = role?.fields || {'姓名':key,'本名':name};
+    let after;
+    try { after = atlasApply(before,patch,false); } catch { return {ok:false,reason:'invalid_patch'}; }
+    const changed = Object.keys(after).filter(k => after[k] !== before[k]);
+    if (changed.some(k => fieldLocked(key,k))) return {ok:false,reason:'locked'};
+    if (!role || changed.length) {
+        const b = role ? libOfName(key) : bucket(cardKey(),true);
+        if (!b) return {ok:false,reason:'no_card'};
+        const old = b.entries[key];
+        const rec = {...old,...after,_updated:Date.now()};
+        if (patch.outfit?.all !== undefined) rec._atlasWhole = !!after['当前衣着/装扮'];
+        else if (patch.outfit?.upper !== undefined || patch.outfit?.lower !== undefined) delete rec._atlasWhole;
+        if (old) rec._hist = [snapshotRecord(old),...(old._hist || [])].slice(0,HIST_MAX);
+        b.entries[key] = rec;
+        b.updated = rec._updated;
+        saveSettings(true);
+        renderList();
+    }
+    return {ok:true,fullKey:key,isLocked:false};
+}
+function atlasSceneKey() {
+    const chat = chatStoreId(), ctx = getContext();
+    return chat && JSON.stringify([ctx.groupId,ctx.characters?.[ctx.characterId]?.avatar,chat]);
+}
+function atlasScene() {
+    return {env:'',bgProps:'',isLocked:false,updatedFloorId:null,...S.atlasScenes?.[atlasSceneKey()]};
+}
+function atlasPatchScene(p = {}) {
+    const key = atlasSceneKey(), scene = atlasScene();
+    if (!key) return {ok:false,reason:'no_chat'};
+    if (scene.isLocked && !(p.isLocked === false && p.env === undefined && p.bgProps === undefined && p.floorId === undefined)) return {ok:false,reason:'locked'};
+    try {
+        for (const k of ['env','bgProps']) if (p[k] !== undefined) scene[k] = atlasText(p[k]);
+    } catch { return {ok:false,reason:'invalid_patch'}; }
+    if (p.floorId !== undefined) scene.updatedFloorId = p.floorId;
+    if (typeof p.isLocked === 'boolean') scene.isLocked = p.isLocked;
+    if (!S.atlasScenes) S.atlasScenes = {};
+    S.atlasScenes[key] = scene;
+    saveSettings(true);
+    return {ok:true,...scene};
+}
+window.Chatu8DNA = {
+    apiVersion:1, getRole:atlasRole, patchRoleParts:atlasWrite, getScene:atlasScene, patchScene:atlasPatchScene,
+    listRoles:() => Object.keys(currentEntries()).map(name => {
+        const {fullKey,baseName,formName,isLocked,isForced} = atlasRole(name);
+        return {fullKey,baseName,formName,isLocked,isForced};
+    }),
+    registerBeforeSend(id,fn) { if (id && typeof fn === 'function') atlasHooks.set(id,fn); },
+    unregisterBeforeSend(id) { return atlasHooks.delete(id); }
+};
+function atlasSend(recs,kind,data) {
+    const ctx = {kind, floorId:data.floorId, scene:atlasScene(), entries:recs.map(r => ({...atlasRole(r.name),patch:{}}))};
+    for (const fn of atlasHooks.values()) fn(ctx);
+    const out = new Map();
+    for (const entry of ctx.entries) {
+        const role = entry.overrideForm ? atlasRole(entry.baseName,entry.overrideForm) : entry;
+        if (!role) continue;
+        const f = atlasApply(role.fields,entry.patch,true);
+        const lines = [buildContent(f,true)];
+        const whole = entry.patch.outfit?.all || currentEntries()[role.fullKey]?._atlasWhole;
+        if (whole && f['当前衣着/装扮'] && !f['上半身服装'] && !f['下半身服装'] && !sendFieldOn('当前衣着/装扮') && S.sendFields?.['当前衣着/装扮'] !== false) lines.push('当前衣着/装扮：'+f['当前衣着/装扮']);
+        if (f['衣服小细节'] && !tplFields().includes('衣服小细节')) lines.push('衣服小细节：'+f['衣服小细节']);
+        if (f['角色道具'] && sendFieldOn('角色道具')) lines.push('【🎒道具场记】'+f['角色道具']);
+        out.set(role.fullKey,{name:role.fullKey,content:lines.filter(Boolean).join('\n')});
+    }
+    return {rows:[...out.values()],scene:[ctx.scene.env,ctx.scene.bgProps].filter(Boolean).join(', ')};
+}
 function buildSendBlock(recs) {
     if (!recs.length) return '';
     return '【以下角色已登记 DNA 档案，写这一段时必须严格照此设定，不得改写】\n\n' +
@@ -7955,6 +8111,16 @@ function buildSendBlock(recs) {
 /* 追加到末尾那条 user 消息里；没有 user 消息就新加一条 */
 function appendToPrompt(prompt, block) {
     if (!block) return false;
+    for (const anchor of [/\{\{(?:DNA档案|DNA_ARCHIVE)\}\}/, /<\/历史前文>/]) {
+        for (const m of prompt) {
+            for (const part of Array.isArray(m?.content) ? m.content : [m]) {
+                const k = part === m ? 'content' : 'text';
+                if (typeof part?.[k] !== 'string' || !anchor.test(part[k])) continue;
+                part[k] = part[k].replace(anchor, hit => hit.startsWith('<') ? '\n'+block+'\n'+hit : block);
+                return true;
+            }
+        }
+    }
     for (let i = prompt.length - 1; i >= 0; i--) {
         const m = prompt[i];
         if (!m || m.role !== 'user') continue;
@@ -8187,9 +8353,11 @@ function onSendData(kind, data) {
         const parts = breakdownPrompt(data.prompt);
         /* 只按「最新正文」里出现的档案名挑（正文先过智绘姬正则）；拿不到正文才退回整条 prompt */
         const bodyText = sendBodyText();
-        const recs = pickSendRecords(bodyText || baseText);
-        if (!recs.length) return;
-        const block = buildSendBlock(recs);
+        let recs = pickSendRecords(bodyText || baseText), scene = '';
+        try { ({rows:recs, scene} = atlasSend(recs,kind,data)); }
+        catch (e) { console.warn('[DNA] 图鉴联动失败，使用原档',e); }
+        const block = [buildSendBlock(recs),scene && '【🏞️场景场记】'+scene].filter(Boolean).join('\n');
+        if (!block) return;
         const dnaRows = recs.map((r) => ({
             name: r.name,
             tokens: estimateTokens('▍' + r.name + '\n' + r.content),
@@ -13379,7 +13547,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.7';
+const DNA_VERSION = '4.2.8';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16508,6 +16676,10 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.8', date: '2026-12-24', changes: [
+        '移除 4.2.7 中加入的成年男性私密尺寸记录，以及上半身肩部、手部和下半身腰腹的额外细节；头部「发饰/配饰」、胸部乳头挂饰、腰腹阴毛与小穴/后庭插入物、身体标记与服装图案规则保留。',
+        '内置预设版本升到 v4.2.8：更新后三套内置上下文预设自动重装并强制切换。'
+    ] },
     { version: '4.2.7', date: '2026-12-24', changes: [
         '三份内置上下文预设（记录版 / 建档版 / 同人版）补全细节：头部 DNA 第 8 项扩为「发饰/配饰（类型/颜色/位置/材质）」，眼镜、墨镜、眼罩、创可贴、口罩、耳饰等头部配饰都记在这里（不新增字段，头部仍 24 项、合计 42 项）；上半身 DNA「胸部」加乳头挂饰；下半身 DNA「腰腹」加阴毛颜色/无毛、小穴与后庭当前插入物；身体标记（纹身）与服装图案/花纹细节同步详细化。正文未描述这些细节时不补写。',
         '内置预设版本升到 v4.2.7：更新后三套内置上下文预设自动重装并强制切换。'

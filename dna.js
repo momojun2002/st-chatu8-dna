@@ -2693,7 +2693,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.6';
+const BUILTIN_PRESET_VER = 'v4.2.7';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -13379,7 +13379,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.6';
+const DNA_VERSION = '4.2.7';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16508,6 +16508,10 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.7', date: '2026-12-24', changes: [
+        '三份内置上下文预设（记录版 / 建档版 / 同人版）补全细节：头部 DNA 第 8 项扩为「发饰/配饰（类型/颜色/位置/材质）」，眼镜、墨镜、眼罩、创可贴、口罩、耳饰等头部配饰都记在这里（不新增字段，头部仍 24 项、合计 42 项）；上半身 DNA「胸部」加乳头挂饰；下半身 DNA「腰腹」加阴毛颜色/无毛、小穴与后庭当前插入物；身体标记（纹身）与服装图案/花纹细节同步详细化。正文未描述这些细节时不补写。',
+        '内置预设版本升到 v4.2.7：更新后三套内置上下文预设自动重装并强制切换。'
+    ] },
     { version: '4.2.6', date: '2026-12-18', changes: [
         '内置预设改版后强制切换到最新内置预设：自动记录、手动生成、同人资料库三套都换成最新内置那份并启用，不再保留旧的当前选择、默认预设或按卡选择（不管有没有锁定、改过或自己导入过同名预设）。',
         '内置预设版本升到 v4.2.6：更新后三套内置预设自动重装并强制切换。'

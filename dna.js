@@ -7939,7 +7939,7 @@ window.__DNA_RECORD_FLOOR__ = function (floor) {
 const atlasHooks = new Map();
 const atlasGroups = {
     hairColor: ['发色', '发色细节'], eyes: ['瞳色', '眼型', '特殊瞳孔/巩膜'],
-    hairStyle: ['前发/刘海', '主发型', '鬓发/侧发', '顶部/后部特征', '发质', '发饰/配饰', '当前发型'],
+    hairStyle: ['主发型', '前发/刘海', '鬓发/侧发', '顶部/后部特征', '发质', '发饰/配饰', '当前发型'],
     face: ['脸型', '脸部轮廓细节', '眉毛', '睫毛', '鼻型', '唇型', '面部印象'],
     marks: ['永久面部标记及位置', '固定妆容/面部彩绘'], base: ['肤色', '年龄', '非人部位']
 };
@@ -8005,7 +8005,7 @@ function atlasApply(fields, patch, sending) {
         for (const [k,v] of changes) if (!seen.has(k) && v !== 'none') text += (text ? '; ' : '') + `${k}{${v}}`;
         f['头部DNA'] = text;
     }
-    for (const [k,field] of [['fanwork','同人标签'],['roleProps','角色道具'],['outfitDetails','衣服小细节']]) {
+    for (const [k,field] of [['fanwork','同人标签'],['roleProps','角色道具'],['outfitDetails','衣服小细节'],['species','物种'],['genderAge','性别/年龄'],['alias','别称']]) {
         if (patch[k] !== undefined) f[field] = atlasText(patch[k]);
     }
     const slots = atlasSlots(f['头部DNA']);
@@ -8044,7 +8044,7 @@ function atlasWrite(name, patch, {formName = '', createIfAbsent = false} = {}) {
     const before = role?.fields || {'姓名':key,'本名':name};
     let after;
     try { after = atlasApply(before,patch,false); } catch { return {ok:false,reason:'invalid_patch'}; }
-    const changed = Object.keys(after).filter(k => after[k] !== before[k]);
+    const changed = Object.keys(after).filter(k => (after[k] == null ? '' : after[k]) !== (before[k] == null ? '' : before[k]));
     if (changed.some(k => fieldLocked(key,k))) return {ok:false,reason:'locked'};
     if (!role || changed.length) {
         const b = role ? libOfName(key) : bucket(cardKey(),true);
@@ -8084,16 +8084,21 @@ function atlasPatchScene(p = {}) {
 }
 window.Chatu8DNA = {
     apiVersion:1, getRole:atlasRole, patchRoleParts:atlasWrite, getScene:atlasScene, patchScene:atlasPatchScene,
-    listRoles:() => Object.keys(currentEntries()).map(name => {
-        const {fullKey,baseName,formName,isLocked,isForced} = atlasRole(name);
+    listRoles:() => Object.keys(currentEntries()).map(name => atlasRole(name)).filter(Boolean).map(role => {
+        const {fullKey,baseName,formName,isLocked,isForced} = role;
         return {fullKey,baseName,formName,isLocked,isForced};
     }),
     registerBeforeSend(id,fn) { if (id && typeof fn === 'function') atlasHooks.set(id,fn); },
     unregisterBeforeSend(id) { return atlasHooks.delete(id); }
 };
 function atlasSend(recs,kind,data) {
-    const ctx = {kind, floorId:data.floorId, scene:atlasScene(), entries:recs.map(r => ({...atlasRole(r.name),patch:{}}))};
-    for (const fn of atlasHooks.values()) fn(ctx);
+    const ctx = {kind, floorId:data.floorId, scene:atlasScene(), entries:recs.map(r => { const role = atlasRole(r.name); return role ? {...role,patch:{}} : null; }).filter(Boolean)};
+    for (const fn of atlasHooks.values()) {
+        try {
+            const r = fn(ctx);
+            if (r && typeof r.then === 'function') r.catch(e => console.warn('[DNA] beforeSend 钩子异步失败', e));
+        } catch (e) { console.warn('[DNA] beforeSend 钩子失败', e); }
+    }
     const out = new Map();
     for (const entry of ctx.entries) {
         const role = entry.overrideForm ? atlasRole(entry.baseName,entry.overrideForm) : entry;
@@ -8192,6 +8197,37 @@ function sendBodyText() {
     if (now.floor >= 0 && LAST_BODY.floor === now.floor && LAST_BODY.text) return LAST_BODY.text;
     if (now.text) { refreshLastBody(); return now.text; }
     return '';
+}
+
+/* 取指定楼层正文（同步）：同一楼层有正则缓存就用缓存，否则直接读那一层的原文 */
+function floorBodySync(floor) {
+    const n = Number(floor);
+    if (!Number.isFinite(n) || n < 0) return '';
+    const idx = Math.round(n);
+    if (LAST_BODY.floor === idx && LAST_BODY.text) return LAST_BODY.text;
+    try {
+        const ctx = SillyTavern.getContext();
+        const chat = ctx && ctx.chat;
+        if (!Array.isArray(chat) || !chat[idx] || chat[idx].is_user || chat[idx].is_system) return '';
+        return String(chat[idx].mes || chat[idx].message || '').trim();
+    } catch (e) { return ''; }
+}
+
+/* 智绘姬的请求里会把待编译的正文原样包在 <待编译源文本>…</待编译源文本> 里 */
+function pendingSourceText(prompt) {
+    const all = promptTextOf(prompt).matchAll(/<待编译源文本>([\s\S]*?)<\/待编译源文本>/g);
+    let last = '';
+    for (const m of all) if (m[1].trim()) last = m[1].trim();
+    return last;
+}
+
+/* 发送时用来挑角色的正文：优先本次请求的楼层（旧楼重画/续写），其次请求里的 <待编译源文本>，最后退回最新一层 */
+function sendBodyTextFor(data) {
+    const byFloor = floorBodySync(data && data.floorId);
+    if (byFloor) return byFloor;
+    const pending = pendingSourceText(data && data.prompt);
+    if (pending) return pending;
+    return sendBodyText();
 }
 
 /* ------------------------------ 请求组成（最近一次发送） ------------------------------ */
@@ -8359,7 +8395,7 @@ function onSendData(kind, data) {
         /* 拆解要在追加 DNA 之前做，否则 DNA 会被算进「本层输入」里 */
         const parts = breakdownPrompt(data.prompt);
         /* 只按「最新正文」里出现的档案名挑（正文先过智绘姬正则）；拿不到正文才退回整条 prompt */
-        const bodyText = sendBodyText();
+        const bodyText = sendBodyTextFor(data);
         let recs = pickSendRecords(bodyText || baseText), scene = '';
         try { ({rows:recs, scene} = atlasSend(recs,kind,data)); }
         catch (e) { console.warn('[DNA] 图鉴联动失败，使用原档',e); }
@@ -8375,7 +8411,7 @@ function onSendData(kind, data) {
         sendStamp.add(data.prompt);
         const tokens = estimateTokens(block);
         log('发送数据 · ' + (SEND_LABELS[kind] || kind) + '：按' +
-            (bodyText ? '最新正文（' + bodyText.length + ' 字，已过智绘姬正则）' : '整条请求') +
+            (bodyText ? '正文（' + bodyText.length + ' 字）' : '整条请求') +
             '匹配到 ' + recs.length + ' 份 DNA（' + recs.map((r) => r.name).join('、') + '），'
             + tokens + ' token；请求合计 ' + (baseTokens + tokens) + ' token');
         REQ_BREAK = {
@@ -13554,7 +13590,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.9';
+const DNA_VERSION = '4.2.10';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16683,6 +16719,10 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.10', date: '2026-12-24', changes: [
+        '修复图鉴接口（Chatu8DNA）：新建/修改角色时支持写入「物种」「性别/年龄」「别称」；listRoles 与发送时钩子过滤掉查不到的角色（如永久封印），不再抛错或产生空条目；beforeSend 钩子各自容错，单个钩子出错不再拖垮整次发送；老档案缺「角色道具」「衣服小细节」字段时不再误报 locked；整串传发型时落到「主发型」而不是「前发/刘海」。',
+        '修复旧楼重画/续写时的角色挑选：优先按本次请求的楼层（data.floorId）取正文，其次取请求里的 <待编译源文本>，都没有才退回最新一层。'
+    ] },
     { version: '4.2.9', date: '2026-12-24', changes: [
         '三份内置上下文预设与内置字段规范补强制写入规则：正文明确写到的头部配饰（眼镜、墨镜、眼罩、创可贴、口罩、耳饰、发饰、头饰，含头戴式猫耳发箍，不是非人部位）、面部纹身/疤痕/痣、乳头挂饰、上下半身纹身/疤痕/胎记/机械接缝、衣物图案/花纹/标志，必须写入对应字段，不得写 none 了事；正文未描述时不凭空补写。',
         '内置预设版本升到 v4.2.9：更新后三套内置上下文预设自动重装并强制切换。'

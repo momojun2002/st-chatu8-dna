@@ -1693,13 +1693,13 @@ const FIELD_RULES = [
     "正文省略的贴身衣物与鞋袜要依据人物、时代、场景、外层服装和整体配色一次性合理补全并锁定。",
     "状态措辞只用这几个词：正常穿着/敞开/部分敞开/解扣/卷袖/束入/掀起/半脱/暂时脱下/湿透/临时透明/破损/沾污/缺失。",
     "",
-    "【头部DNA】固定 23 个字段 + 末尾「当前发型」快照，共 24 项，顺序不可调换、不可省略。",
+    "【头部DNA】固定 26 个字段 + 末尾「当前发型」快照，共 27 项，顺序不可调换、不可省略。头部与上下半身合计 45 项。",
     "格式为：中文字段名{英文内容}; 下一字段{……};",
     "⚠️ 硬性要求：花括号 { } 里只能出现英文单词、英文短语或英文标签，一个中文字符都不许有，也不许出现全角标点。",
     "   正确：发色{silver hair}; 前发/刘海{blunt bangs}; 当前发型{same as initial};",
     "   错误：发色{银发}; 前发/刘海{齐刘海}; 当前发型{同初始};",
     "   —— 中文字段名在花括号外面，花括号里面一律英文，这是固定写法。",
-    "顺序：发色;发色细节;前发/刘海;主发型;鬓发/侧发;顶部/后部特征;发质;发饰/配饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;脸部轮廓细节;眉毛;睫毛;鼻型;唇型;面部印象;永久面部标记及位置;肤色;年龄;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
+    "顺序：发色;发色细节;前发/刘海;主发型;鬓发/侧发;顶部/后部特征;发质;发饰/配饰;瞳色;眼型;特殊瞳孔/巩膜;脸型;脸部轮廓细节;眉毛;睫毛;鼻型;唇型;胡须;耳部;牙齿;面部印象;永久面部标记及位置;肤色;年龄;非人部位（类型/数量/颜色/位置）;固定妆容/面部彩绘;当前发型",
     "规则：",
     "- {none} 只表示「已确认不存在或确实不适用」，不能因为正文没写就写 none。",
     "- 正文没写的外貌关键项，要依据人物种族、年龄段、身份、性格、时代、整体设计一次性合理补全并锁定。",
@@ -1708,6 +1708,10 @@ const FIELD_RULES = [
     "- 「发长」不再是独立字段：头发的长度一律写进「主发型」和「当前发型」，写法是一个 hair-length Tag 加一个造型 Tag（例 主发型{waist-length hair, straight hair}、当前发型{long hair, twintails}）；同一栏里不许出现两个互相矛盾的长度 Tag。",
     "- 旧档案的头部DNA 里若还留着「发长字段」，本轮重写时丢掉这一项，把那个长度并进主发型，不许照抄，也不许在生图串里再单独写一遍长度。",
     "- 脸型与脸部轮廓细节分开写：脸型给整体形状（oval face / round face / square face），脸部轮廓细节写颧骨、下颌线、下巴这些具体结构，两栏不许重复同一件事。",
+    "- 旧档重写按字段名补齐胡须、耳部、牙齿。明确描述必须写，遮挡或本轮未提不清空。三项首次无依据时可写{none}，不虚构特殊特征。",
+    "- 胡须写类型、颜色、长度、浓密度、位置和修剪形状，按明确的留须、修剪、染须变化更新，剃净写{none}，不凭性别年龄添加。",
+    "- 耳部写数量、位置、大小、耳廓、耳垂及耳洞或缺损的侧别；兽耳写类型、颜色和形状。耳饰、假耳发箍归配饰。",
+    "- 牙齿写牙色、排列、形状及虎牙、獠牙、缺牙、牙套等的数量和位置，不要求露齿。兽耳、獠牙不在非人部位重复。",
     "- 永久面部标记必须写位置。",
     "- 正文明确写到发饰、眼镜、创可贴、口罩、耳饰、头饰（含头戴式猫耳发箍等装饰性头饰，不是非人部位）等头部配饰时，必须写入「发饰/配饰」（类型/颜色/位置/材质），不得写 none 了事；正文未描述时不凭空补写。",
     "- 正文明确写到面部纹身、疤痕、痣等时，必须写入「永久面部标记及位置」（类型/样貌/颜色/位置），不得写 none。",
@@ -1739,6 +1743,7 @@ const FIELD_RULES = [
     "规则：",
     "- 每件真实衣物写全六项（键名和值都用英文）：style:___ | color:___ | length/structure:___ | material:___ | pattern/details:___ | default state:___",
     "- 正文明确写到衣物图案、花纹或标志时，pattern/details 必须按五要素写清（位置+图案/花纹内容+图案颜色+花纹颜色+排列），不得写 plain 或 none；确认纯色/无图案时才写 plain/none。",
+    "- 上下装均按实际细节写：style 记剪裁，length/structure 记领型与深度、袖长袖型袖口、开合方式及位置、边饰与颜色；default state 记内外层覆盖和露出关系。左右按穿着者区分。首饰记数量、佩戴位置、宝石颜色形状和镶嵌方式。",
     "- 同一个槽位有多件衣物时写成 槽位名1、槽位名2，每件各占一个花括号；连衣裙、长袍等连体衣物只在「连体」记一次，记在这一栏。",
     "- 只有经过完整穿搭判断后确认没有该物件，才写 {none}；正文没提的要在不影响设定时合理补全并锁定，不许写 unknown。",
     "- 妆容与唇妆写当前实际视觉，素颜写 no makeup、自然唇色写 natural lips。",
@@ -1749,6 +1754,7 @@ const FIELD_RULES = [
     "顺序：内衣下身;下身主层;腿部穿着;腿部可见状态;足部;腰部",
     "规则：",
     "- 连衣裙、长袍的下摆已经在上半身服装的「连体」记过，这一栏不重复记，下身主层写 {same as one-piece}。",
+    "- 鞋靴记鞋跟高度、鞋头、鞋底和系带方式；袜类记长度、袜口、已明确的透明程度和花纹。左右不同分别写。",
     "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
     "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
     "",
@@ -2701,7 +2707,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.9';
+const BUILTIN_PRESET_VER = 'v4.2.11';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -2885,7 +2891,7 @@ async function ensureDefaultGenPreset(force) {
         /* 旧十二段版自动退场（只删插件自己装的那份，用户自己导入的同名预设不动） */
         for (const legacy of LEGACY_GEN_PRESET_NAMES) {
             if (names.indexOf(legacy) >= 0) continue;
-            if (S.presetsGen[legacy] && S.presetsGen[legacy].source === '内置手动生成预设') {
+            if (S.presetsGen[legacy] && ['内置默认预设', '内置手动生成预设'].includes(S.presetsGen[legacy].source)) {
                 delete S.presetsGen[legacy];
                 log('已移除旧版内置预设「' + legacy + '」');
             }
@@ -2919,7 +2925,7 @@ async function ensureDefaultRanobePreset(force) {
         /* 旧版自动退场（只删插件自己装的） */
         for (const legacy of LEGACY_RANOBE_PRESET_NAMES) {
             if (names.indexOf(legacy) >= 0) continue;
-            if (S.presetsRanobe[legacy] && S.presetsRanobe[legacy].source === '内置同人预设') {
+            if (S.presetsRanobe[legacy] && ['内置默认预设', '内置同人预设'].includes(S.presetsRanobe[legacy].source)) {
                 delete S.presetsRanobe[legacy];
                 log('已移除旧版内置预设「' + legacy + '」');
             }
@@ -13590,7 +13596,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.10';
+const DNA_VERSION = '4.2.11';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16719,6 +16725,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.2.11', date: '2026-12-26', changes: [
+        '头部 DNA 新增胡须、耳部和牙齿，细化服装记录；升级自动切换新版内置预设并清理旧版。',
+    ] },
     { version: '4.2.10', date: '2026-12-24', changes: [
         '修复图鉴接口：新建/修改角色时支持写入「物种」「性别/年龄」「别称」；listRoles 与发送时钩子过滤掉查不到的角色，取消抛错或产生空条目；beforeSend 钩子各自容错',
         '修复旧楼重画/续写时的角色挑选：优先按本次请求的楼层取正文，其次取请求里的 <待编译源文本>，都没有才退回最新一层。'

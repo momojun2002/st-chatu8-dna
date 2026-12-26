@@ -7535,20 +7535,27 @@ function enforceOneCurrent(base, keepName) {
     const entries = currentEntries();
     /* [当前] 形态的本名必须是原名：AI 偶尔漏填，这里补上 */
     const keep = entries[keepName];
-    if (keep && !keep._locked && !String(keep['本名'] || '').trim()) keep['本名'] = base;
+    const keepLib = keep ? libOfName(keepName) : null;
+    if (keep && keepLib?.entries?.[keepName] === keep && !keep._locked && !fieldLocked(keepName,'本名') && !String(keep['本名'] || '').trim()) keep['本名'] = base;
     const list = formGroups().get(base) || [];
     const others = list.filter((x) => x.info.isCurrent && x.name !== keepName);
     for (const x of others) {
-        const rec = entries[x.name];
+        const lib = libOfName(x.name);
+        const rec = lib && lib.entries && lib.entries[x.name];
         if (!rec || rec._locked) continue;
         const nn = retagName(x.name, '非当前');
-        delete entries[x.name];
-        if (entries[nn]) {
-            entries[nn]['本名'] = '';
-        } else {
-            entries[nn] = rec;
-            rec['本名'] = '';
+        if (lib.entries[nn] || entries[nn]) {
+            log('形态改名冲突，已保留两条档案，请手动核对：' + nn, 'warn');
+            continue;
         }
+        if (fieldLocked(x.name, '姓名') || fieldLocked(x.name, '本名')) continue;
+        delete lib.entries[x.name];
+        lib.entries[nn] = rec;
+        rec['姓名'] = nn;
+        rec['本名'] = '';
+        moveFieldLocks(x.name, nn);
+        if (selected === x.name) selected = nn;
+        lib.updated = Date.now();
     }
 }
 
@@ -13693,7 +13700,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.3.0';
+const DNA_VERSION = '4.3.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16822,6 +16829,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.3.1', date: '2026-12-26', changes: [
+        '修复启用全局角色后自动切换形态改名不生效的问题，同步姓名和字段锁，重名时保留原档。',
+    ] },
     { version: '4.3.0', date: '2026-12-26', changes: [
         '补齐同人图鉴联动：多形态查询与切换、同楼多形态追加、字段锁柔性写入、状态查询和档案变更通知。',
     ] },

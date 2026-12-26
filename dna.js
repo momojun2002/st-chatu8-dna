@@ -1116,6 +1116,7 @@ function saveRecord(profile, floor) {
     b.updated = Date.now();
     /* 新的这条是 [当前] → 同组其它 [当前] 自动让位 */
     if (fi.isForm && fi.isCurrent) enforceOneCurrent(fi.base, name);
+    atlasChanged('record', name);
     return old ? 'updated' : 'created';
 }
 
@@ -1300,6 +1301,7 @@ function deleteRecord(name) {
     removeFieldLocks(name);
     b.updated = Date.now();
     saveSettings(true);
+    atlasChanged('restore', name);
     return true;
 }
 
@@ -2707,7 +2709,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.2.11';
+const BUILTIN_PRESET_VER = 'v4.3.0';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -7456,37 +7458,56 @@ function retagName(name, tag) {
 
 /* 把某个形态设为 [当前]：目标打 [当前] 并填本名，同组其它改 [非当前] 并清空本名。
    锁定的档案一律不动（锁就是「AI 别碰这条」）。返回改动列表。 */
-function setCurrentForm(base, targetName) {
-    const entries = currentEntries();
-    const list = formGroups().get(base) || [];
-    if (!list.some((x) => x.name === targetName)) return [];
-    /* 目标这条锁着 → 整个切换都不做。只改别人的话，会变成「一个 [当前] 都没有」。 */
-    if (!entries[targetName] || entries[targetName]._locked) return [];
-    const changed = [];
-    for (const x of list) {
-        const rec = entries[x.name];
-        if (!rec) continue;
-        if (rec._locked) continue;
-        const isTarget = (x.name === targetName);
-        if (!isTarget && x.info.isSealed) continue;   /* 永久封印保持原样 */
-        const tag = isTarget ? '当前' : '非当前';
-        const nn = retagName(x.name, tag);
-        if (nn !== x.name) {
-            delete entries[x.name];
-            moveFieldLocks(x.name, nn);
-            if (entries[nn]) {
-                /* 目标名上已经有一条（AI 刚写的新版）→ 旧这条退场，别覆盖新版 */
-                entries[nn]['本名'] = isTarget ? base : '';
-            } else {
-                entries[nn] = rec;
-                rec['本名'] = isTarget ? base : '';
-            }
-        } else {
-            rec['本名'] = isTarget ? base : '';
-        }
-        changed.push({ from: x.name, to: nn, form: x.info.form });
+function planCurrentForm(base, targetName, pending = null) {
+    // 先检查整个组，再改真实库。新形态未落库时也参加预检，失败不留半条记录。
+    const entries = currentEntries(), list = formGroups().get(base) || [];
+    if (pending) list.push({ name: targetName, info: formInfo(targetName) });
+    const target = list.find(x => x.name === targetName);
+    if (!target) return { reason: 'not_found' };
+    if (target.info.isSealed) return { reason: 'sealed' };
+    const moves = [], destinations = new Set();
+    let fullKey = targetName;
+    for (const {name, info} of list) {
+        if (info.isSealed) continue;
+        const current = name === targetName;
+        const rec = current && pending ? pending.rec : entries[name];
+        const lib = current && pending ? pending.lib : libOfName(name);
+        if (!lib || !rec) return { reason: 'not_found' };
+        const form = info.form || (list.length > 1 ? '原形' : '');
+        const to = form ? `${base}·${form}[${current ? '当前' : '非当前'}]` : name;
+        const real = current ? base : '';
+        if (current) fullKey = to;
+        if (destinations.has(form) || (to !== name && (entries[to] || lib.entries[to]))) return {reason:'conflict'};
+        destinations.add(form);
+        const rename = to !== name, updateBase = (rec['本名'] || '') !== real;
+        if (rec._locked && (current || rename || info.isCurrent)) return {reason:'locked'};
+        if (rec._locked || (!rename && !updateBase && rec['姓名'] === to)) continue;
+        if (((rename || rec['姓名'] !== to) && fieldLocked(name,'姓名')) || (updateBase && fieldLocked(name,'本名'))) return {reason:'locked'};
+        moves.push({from:name, to, form, lib, real});
     }
-    return changed;
+    return {moves, fullKey};
+}
+function applyCurrentForm(plan) {
+    const changes = [];
+    for (const {from,to,form,lib,real} of plan.moves) {
+        const rec = lib.entries[from];
+        if (from !== to) {
+            delete lib.entries[from];
+            lib.entries[to] = rec;
+            moveFieldLocks(from,to);
+            if (selected === from) selected = to;
+        }
+        rec['姓名'] = to;
+        rec['本名'] = real;
+        lib.updated = Date.now();
+        changes.push({from,to,form});
+    }
+    if (changes.length) atlasChanged('form',plan.fullKey);
+    return changes;
+}
+function setCurrentForm(base, targetName) {
+    const plan = planCurrentForm(base,targetName);
+    return plan.reason ? [] : applyCurrentForm(plan);
 }
 
 /* 正文里点名了某个形态 → 把 [当前] 移过去。
@@ -7717,6 +7738,7 @@ function sanitizeAliases() {
     }
     if (changed) {
         saveSettings(true);
+        atlasChanged('edit', nm);
         ALIAS_SHARED = null;
         log('别称清掉了 ' + changed + ' 份档案里的关系 / 职业泛称' +
             (removed.length ? ('（' + removed.slice(0, 8).join('、') + (removed.length > 8 ? '…' : '') + '）') : '') +
@@ -7943,10 +7965,20 @@ window.__DNA_RECORD_FLOOR__ = function (floor) {
 };
 
 const atlasHooks = new Map();
+const atlasListeners = new Map();
+function atlasChanged(reason,fullKey) {
+    if (!atlasListeners.size) return;
+    const event = Object.freeze({reason,baseName:formInfo(fullKey).base,fullKey});
+    // 等本次同步保存和重命名全部完成再通知；单个监听器失败不影响其它监听器。
+    for (const [id,fn] of atlasListeners) {
+        Promise.resolve().then(() => atlasListeners.get(id) === fn && fn(event))
+            .catch(e => console.warn('[DNA] 变更通知失败',e));
+    }
+}
 const atlasGroups = {
     hairColor: ['发色', '发色细节'], eyes: ['瞳色', '眼型', '特殊瞳孔/巩膜'],
     hairStyle: ['主发型', '前发/刘海', '鬓发/侧发', '顶部/后部特征', '发质', '发饰/配饰', '当前发型'],
-    face: ['脸型', '脸部轮廓细节', '眉毛', '睫毛', '鼻型', '唇型', '面部印象'],
+    face: ['脸型', '脸部轮廓细节', '眉毛', '睫毛', '鼻型', '唇型', '胡须', '耳部', '牙齿', '面部印象'],
     marks: ['永久面部标记及位置', '固定妆容/面部彩绘'], base: ['肤色', '年龄', '非人部位']
 };
 function atlasKey(k) {
@@ -7973,7 +8005,9 @@ function atlasRole(name, form = '') {
     const parts = { head, fanwork: fields['同人标签'] || '', outfitDetails: fields['衣服小细节'] || '', roleProps: fields['角色道具'] || '',
         body: { upper: fields['上半身DNA'] || '', lower: fields['下半身DNA'] || '' },
         outfit: { current: fields['当前衣着/装扮'] || '', upper: fields['上半身服装'] || '', lower: fields['下半身服装'] || '' } };
-    return { fullKey:key, baseName:info.base, formName:info.form, isLocked:!!rec._locked, isForced:!!rec._forceSend, fields, headSlots:slots, parts };
+    return { fullKey:key, baseName:info.base, formName:info.form, isLocked:!!rec._locked, isForced:!!rec._forceSend,
+        isCurrent:info.isCurrent || (!info.isForm && !formGroups().get(info.base)?.some(x => x.info.isCurrent)),
+        isSealed:info.isSealed, fields, rawFields:{...fields}, headSlots:slots, parts };
 }
 function atlasText(v) {
     if (v == null) return '';
@@ -8041,31 +8075,77 @@ function atlasApply(fields, patch, sending) {
     if (sending && touched) f['头部DNA'] = f['头部DNA'].replace(/[^;；{}\n]+\{none\}[;；]?/gi,'').trim();
     return f;
 }
-function atlasWrite(name, patch, {formName = '', createIfAbsent = false} = {}) {
+function atlasSetCurrent(base,form) {
+    if (typeof base !== 'string' || typeof form !== 'string') return {ok:false,reason:'invalid_name'};
+    const role = atlasRole(base,form);
+    if (!role) return {ok:false,reason:'not_found'};
+    const plan = planCurrentForm(role.baseName,role.fullKey);
+    if (plan.reason) return {ok:false,reason:plan.reason};
+    if (applyCurrentForm(plan).length) { saveSettings(true); renderList(); }
+    return {ok:true,fullKey:plan.fullKey};
+}
+function atlasWrite(name, patch, {formName = '', createIfAbsent = false, makeCurrent = false, skipLockedFields = false} = {}) {
+    if (typeof name !== 'string' || typeof formName !== 'string' || !name.trim() || /[\r\n]/.test(name+formName)) return {ok:false,reason:'invalid_name'};
+    name = name.trim(); formName = formName.trim();
     const role = atlasRole(name,formName);
     if (!role && !createIfAbsent) return {ok:false,reason:'not_found'};
+    if (role?.isSealed) return {ok:false,reason:'sealed'};
     if (role?.isLocked) return {ok:false,reason:'locked'};
-    const key = role?.fullKey || (formName ? `${name}·${formName}[${formGroups().has(name) ? '非当前' : '当前'}]` : name);
-    if (!name || typeof key !== 'string' || key in Object.prototype) return {ok:false,reason:'invalid_name'};
-    const before = role?.fields || {'姓名':key,'本名':name};
+    const group = formGroups().get(name);
+    if (!role && group && !formName) return {ok:false,reason:'sealed'};
+    const key = role?.fullKey || (formName ? `${name}·${formName}[${group ? '非当前' : '当前'}]` : name);
+    const info = formInfo(key);
+    if (key in Object.prototype || (!role && (info.isSealed || (formName && (info.base !== name || info.form !== formName))))) return {ok:false,reason:'invalid_name'};
+    if (!role && !formName && info.form) {
+        return atlasWrite(info.base,patch,{formName:info.form,createIfAbsent,makeCurrent:makeCurrent || info.isCurrent,skipLockedFields});
+    }
+    const before = role?.fields || {'姓名':key,'本名':info.tag === '非当前' ? '' : info.base};
+    const diff = f => Object.keys(f).filter(k => (f[k] ?? '') !== (before[k] ?? ''));
     let after;
     try { after = atlasApply(before,patch,false); } catch { return {ok:false,reason:'invalid_patch'}; }
-    const changed = Object.keys(after).filter(k => (after[k] == null ? '' : after[k]) !== (before[k] == null ? '' : before[k]));
-    if (changed.some(k => fieldLocked(key,k))) return {ok:false,reason:'locked'};
-    if (!role || changed.length) {
-        const b = role ? libOfName(key) : bucket(cardKey(),true);
-        if (!b) return {ok:false,reason:'no_card'};
-        const old = b.entries[key];
-        const rec = {...old,...after,_updated:Date.now()};
-        if (patch.outfit?.all !== undefined) rec._atlasWhole = !!after['当前衣着/装扮'];
-        else if (patch.outfit?.upper !== undefined || patch.outfit?.lower !== undefined) delete rec._atlasWhole;
+    const skipped = new Set(diff(after).filter(k => fieldLocked(key,k)));
+    if (skipped.size && !skipLockedFields) return {ok:false,reason:'locked'};
+    let effective = patch;
+    if (skipped.size) {
+        // 先移除被锁的输入再重算生图串，避免被跳过的外貌仍然混进提示词。
+        const body = {...patch.body}, outfit = {...patch.outfit};
+        for (const [side,label] of [['upper','上半身'],['lower','下半身']]) {
+            if (skipped.has(label+'DNA')) delete body[side];
+            if (skipped.has(label+'服装')) delete outfit[side];
+        }
+        if (skipped.has('当前衣着/装扮')) delete outfit.current;
+        if (['当前衣着/装扮','上半身服装','下半身服装'].some(k => skipped.has(k))) delete outfit.all;
+        effective = {...patch,head:skipped.has('头部DNA') ? {} : patch.head,body,outfit};
+        after = atlasApply(before,effective,false);
+        for (const k of diff(after)) if (fieldLocked(key,k)) { skipped.add(k); after[k] = before[k]; }
+    }
+    const b = role ? libOfName(key) : bucket(cardKey(),true);
+    if (!b) return {ok:false,reason:'no_card'};
+    const old = b.entries[key];
+    if (!role && old) return {ok:false,reason:'conflict'};
+    const rec = {...old,...after,_updated:Date.now()};
+    const written = !role || diff(after).length > 0;
+    if (written) {
+        if (effective.outfit?.all !== undefined) rec._atlasWhole = !!after['当前衣着/装扮'];
+        else if (effective.outfit?.upper !== undefined || effective.outfit?.lower !== undefined) delete rec._atlasWhole;
         if (old) rec._hist = [snapshotRecord(old),...(old._hist || [])].slice(0,HIST_MAX);
         b.entries[key] = rec;
         b.updated = rec._updated;
+    }
+    let switched = false;
+    let fullKey = key;
+    if (makeCurrent) {
+        const sw = atlasSetCurrent(info.base, info.form);
+        if (!sw.ok) return sw;
+        switched = true;
+        fullKey = sw.fullKey;
+    }
+    if (written || switched) {
         saveSettings(true);
+        if (written && !switched) atlasChanged('patch',fullKey);
         renderList();
     }
-    return {ok:true,fullKey:key,isLocked:false};
+    return {ok:true,fullKey,isLocked:false,skippedFields:[...skipped]};
 }
 function atlasSceneKey() {
     const chat = chatStoreId(), ctx = getContext();
@@ -8089,16 +8169,31 @@ function atlasPatchScene(p = {}) {
     return {ok:true,...scene};
 }
 window.Chatu8DNA = {
-    apiVersion:1, getRole:atlasRole, patchRoleParts:atlasWrite, getScene:atlasScene, patchScene:atlasPatchScene,
+    apiVersion:2, getRole:atlasRole, patchRoleParts:atlasWrite, setCurrentForm:atlasSetCurrent,
+    listForms(baseName) { return (formGroups().get(baseName) || []).map(x => atlasRole(x.name)).filter(Boolean); },
+    getStatus() { return {apiVersion:2,enabled:!!S.enabled,sendEnabled:!!S.sendEnabled,followMode:S.followMode}; },
+    isAliasBanned(word) { return aliasIsGeneric(word); },
+    registerOnChange(id,fn) { if (id && typeof fn === 'function') atlasListeners.set(id,fn); },
+    unregisterOnChange(id) { return atlasListeners.delete(id); },
+    getScene:atlasScene, patchScene:atlasPatchScene,
     listRoles:() => Object.keys(currentEntries()).map(name => atlasRole(name)).filter(Boolean).map(role => {
         const {fullKey,baseName,formName,isLocked,isForced} = role;
-        return {fullKey,baseName,formName,isLocked,isForced};
+        return {fullKey,baseName,formName,isLocked,isForced,isCurrent:role.isCurrent,isSealed:role.isSealed,rawFields:role.rawFields,parts:role.parts};
     }),
     registerBeforeSend(id,fn) { if (id && typeof fn === 'function') atlasHooks.set(id,fn); },
     unregisterBeforeSend(id) { return atlasHooks.delete(id); }
 };
-function atlasSend(recs,kind,data) {
-    const ctx = {kind, floorId:data.floorId, scene:atlasScene(), entries:recs.map(r => { const role = atlasRole(r.name); return role ? {...role,patch:{}} : null; }).filter(Boolean)};
+function atlasSend(recs,kind,data,bodyText = '') {
+    const ctx = {kind, floorId:data.floorId, bodyText:String(bodyText || ''), scene:atlasScene(), entries:recs.map(r => { const role = atlasRole(r.name); return role ? {...role,patch:{}} : null; }).filter(Boolean)};
+    ctx.includeForm = (baseName, formName) => {
+        const role = atlasRole(baseName, formName);
+        if (!role) return null;
+        const existing = ctx.entries.find(x => x.fullKey === role.fullKey);
+        if (existing) return existing;
+        const entry = {...role, patch:{}};
+        ctx.entries.push(entry);
+        return entry;
+    };
     for (const fn of atlasHooks.values()) {
         try {
             const r = fn(ctx);
@@ -8109,8 +8204,10 @@ function atlasSend(recs,kind,data) {
     for (const entry of ctx.entries) {
         const role = entry.overrideForm ? atlasRole(entry.baseName,entry.overrideForm) : entry;
         if (!role) continue;
-        const f = atlasApply(role.fields,entry.patch,true);
-        const lines = [buildContent(f,true)];
+        const f = atlasApply(role.fields,entry.patch || {},true);
+        const omit = new Set(Array.isArray(entry.patch.omitFields) ? entry.patch.omitFields : []);
+        const lines = [buildContent(f,true).split('\n').filter(line => !omit.has(line.split('：')[0])).join('\n')];
+        if (entry.patch.headerNote) lines.push(String(entry.patch.headerNote));
         const whole = entry.patch.outfit?.all || currentEntries()[role.fullKey]?._atlasWhole;
         if (whole && f['当前衣着/装扮'] && !f['上半身服装'] && !f['下半身服装'] && !sendFieldOn('当前衣着/装扮') && S.sendFields?.['当前衣着/装扮'] !== false) lines.push('当前衣着/装扮：'+f['当前衣着/装扮']);
         if (f['衣服小细节'] && !tplFields().includes('衣服小细节')) lines.push('衣服小细节：'+f['衣服小细节']);
@@ -8403,7 +8500,7 @@ function onSendData(kind, data) {
         /* 只按「最新正文」里出现的档案名挑（正文先过智绘姬正则）；拿不到正文才退回整条 prompt */
         const bodyText = sendBodyTextFor(data);
         let recs = pickSendRecords(bodyText || baseText), scene = '';
-        try { ({rows:recs, scene} = atlasSend(recs,kind,data)); }
+        try { ({rows:recs, scene} = atlasSend(recs,kind,data,bodyText)); }
         catch (e) { console.warn('[DNA] 图鉴联动失败，使用原档',e); }
         const block = [buildSendBlock(recs),scene && '【🏞️场景场记】'+scene].filter(Boolean).join('\n');
         if (!block) return;
@@ -13596,7 +13693,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.2.11';
+const DNA_VERSION = '4.3.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16725,8 +16822,8 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
-    { version: '4.2.11', date: '2026-12-26', changes: [
-        '头部 DNA 新增胡须、耳部和牙齿，细化服装记录；升级自动切换新版内置预设并清理旧版。',
+    { version: '4.3.0', date: '2026-12-26', changes: [
+        '补齐同人图鉴联动：多形态查询与切换、同楼多形态追加、字段锁柔性写入、状态查询和档案变更通知。',
     ] },
     { version: '4.2.10', date: '2026-12-24', changes: [
         '修复图鉴接口：新建/修改角色时支持写入「物种」「性别/年龄」「别称」；listRoles 与发送时钩子过滤掉查不到的角色，取消抛错或产生空条目；beforeSend 钩子各自容错',

@@ -1021,15 +1021,20 @@ function restoreHistory(name, idx) {
     const b = libOfName(name) || bucket(cardKey(), true);
     if (!b) return false;
     const rec = b.entries[name];
-    if (!rec) return false;
+    if (!rec || rec._locked) return false;
     const hist = Array.isArray(rec._hist) ? rec._hist : [];
     const snap = hist[idx];
     if (!snap) return false;
     const out = { '姓名': name };
     for (const k of Object.keys(snap)) {
         /* 锁 / 强制发送是「现在的状态」，不跟着旧版本一起退回去 */
-        if (k === '_hist' || k === '_locked' || k === '_forceSend') continue;
-        out[k] = snap[k];
+        if (['姓名','本名','_hist','_locked','_forceSend','_global'].includes(k)) continue;
+        if (!fieldLocked(name,k)) out[k] = snap[k];
+    }
+    const identity = formInfo(name);
+    out['本名'] = identity.isCurrent ? identity.base : identity.isForm ? '' : (rec['本名'] ?? identity.base);
+    for (const k of Object.keys(rec)) {
+        if (!k.startsWith('_') && k !== '姓名' && fieldLocked(name,k)) out[k] = rec[k];
     }
     if (rec._locked) out._locked = true;
     if (rec._forceSend) out._forceSend = true;
@@ -1043,6 +1048,7 @@ function restoreHistory(name, idx) {
     b.card = (b === bucket(cardKey(), false)) ? cardLabel() : '全局角色库';
     b.updated = Date.now();
     saveSettings(true);
+    atlasChanged('restore', name);
     return true;
 }
 
@@ -1052,7 +1058,7 @@ function saveRecord(profile, floor) {
     if (!name) return 'skipped';
     const curLib = bucket(cardKey(), true);
     /* 这条已经是全局角色：更新也要更新那一份，不然当前库会另外长出一条影子档案 */
-    const b = globalEntries()[name] ? bucket(SHARED, true) : curLib;
+    const visible = currentEntries();
     const fi = formInfo(name);
     /* 形态档案：同一角色同一形态只留一条。标记变了（[当前] ↔ [非当前]）也算同一条，
        以这次的新内容为准，旧名字那条退场，避免同一个形态在库里出现两份。
@@ -1063,35 +1069,33 @@ function saveRecord(profile, floor) {
         return o.base.replace(/\s+/g, '') + '·' + String(o.form || '').replace(/\s+/g, '');
     };
     const myKey = nameKey(name);
+    const names = Object.keys(visible);
+    // 同一形态即使换了标记，也不能由生成结果解除永久封印。
+    if (names.some(k => nameKey(k) === myKey && formInfo(k).isSealed)) return 'locked';
     let sameName = '';
-    /* 精确同名由下面的 b.entries[name] 处理；这里只管「名字写法不同但其实是同一个人」 */
-    if (!b.entries[name]) {
-        /* ① 本名 + 形态名都一样（不管 [当前]/[非当前] 标记）→ 同一条 */
-        sameName = Object.keys(b.entries).find((k) => nameKey(k) === myKey) || '';
+    if (!Object.hasOwn(visible,name)) {
+        sameName = names.find(k => nameKey(k) === myKey) || '';
         if (!sameName && !fi.form) {
-            /* ② 这次没写形态名、只多了个标记：库里那条纯本名就是它 */
-            sameName = Object.keys(b.entries).find((k) => {
-                const o = formInfo(k);
-                return o.base === fi.base && !o.form;
-            }) || '';
-        }
-        if (!sameName && !fi.form) {
-            /* ③ 库里本体已经被写成「A·原形[当前]」这种默认形态名 → 也认它，
-               不然 AI 下次只写「A」就又冒出一条 */
-            sameName = Object.keys(b.entries).find((k) => {
+            sameName = names.find(k => {
                 const o = formInfo(k);
                 return o.base === fi.base && (o.form === '原形' || o.form === '本体');
             }) || '';
         }
-        /* 只是多了个标记、没有真正的形态名：名字保持库里那条的原样，
-           别把好好的「A」改成「A [当前]」这种没意义的写法 */
-        /* 本次没有真正的形态名：命中纯本名 → 用回原名；命中的是「·原形」这种默认包装 → 归一成纯本名，
-           免得库里留下「A [当前]」这种没意义的写法 */
-        if (sameName && !fi.form) name = formInfo(sameName).form ? fi.base : sameName;
+        if (sameName && !fi.form) name = sameName;
     }
-    const old = b.entries[name] || (sameName ? b.entries[sameName] : null);
-    /* 锁定的档案：AI 一律不许改（自动记录 / 手动生成都会走到这里被挡住） */
-    if (old && old._locked) return 'locked';
+    const previousKey = sameName || name;
+    const b = Object.hasOwn(visible,previousKey) ? libOfName(previousKey) : curLib;
+    const old = b.entries[previousKey];
+    if (old && (old._locked || formInfo(previousKey).isSealed)) return 'locked';
+    if (previousKey !== name && (fieldLocked(previousKey,'姓名') || fieldLocked(previousKey,'本名'))) return 'locked';
+    if (fi.isCurrent) {
+        for (const k of names) {
+            const other = formInfo(k);
+            if (k === previousKey || !other.isCurrent || other.base !== fi.base) continue;
+            if (visible[k]._locked || fieldLocked(k,'姓名') || fieldLocked(k,'本名')) return 'locked';
+            if (visible[retagName(k,'非当前')]) return 'skipped';
+        }
+    }
     if (old && !S.updateExisting) return 'skipped';
     /* 保留旧模板/自定义模板留下的字段，避免换模板后下一次 AI 更新静默删数据。 */
     const currentFields = new Set(tplFields());
@@ -1119,8 +1123,10 @@ function saveRecord(profile, floor) {
         }
         /* 这个字段被锁住 → 一律照抄老值。老值是空的就保持空：
            以前要求"老值非空"才锁，结果是空字段锁了照样能被 AI 填进去 */
-        if (old && fieldLocked(name, k)) rec[k] = String(old[k] == null ? '' : old[k]);
+        if (old && fieldLocked(previousKey, k)) rec[k] = String(old[k] == null ? '' : old[k]);
     }
+    const savedForm = formInfo(name);
+    if (savedForm.tag && !fieldLocked(previousKey,'本名')) rec['本名'] = savedForm.isCurrent ? savedForm.base : '';
     /* 强制发送是用户自己勾的，AI 更新档案时不能丢 */
     if (old && old._forceSend) rec._forceSend = true;
     /* 全局标记同样是用户定的身份，AI 更新时更不能丢。上面那个「保留旧字段」的循环把
@@ -1138,7 +1144,8 @@ function saveRecord(profile, floor) {
         : [];
     if (old && !recordSame(old, rec)) rec._hist = [snapshotRecord(old)].concat(prevHist).slice(0, HIST_MAX);
     else if (prevHist.length) rec._hist = prevHist.slice(0, HIST_MAX);
-    if (sameName && b.entries[sameName]) {
+    if (sameName && sameName !== name && b.entries[sameName]) {
+        if (selected === sameName) selected = name;
         moveFieldLocks(sameName, name);
         delete b.entries[sameName];
     }
@@ -1332,7 +1339,7 @@ function deleteRecord(name) {
     removeFieldLocks(name);
     b.updated = Date.now();
     saveSettings(true);
-    atlasChanged('restore', name);
+    atlasChanged('delete', name);
     return true;
 }
 
@@ -7774,7 +7781,7 @@ function sanitizeAliases() {
         const rec = entries[n];
         if (!rec) continue;
         /* 别称这个字段被单独锁住：等于用户明说"这个别动"，清理也跳过 */
-        if (fieldLocked(n, ALIAS_FIELD)) continue;
+        if (rec._locked || formInfo(n).isSealed || fieldLocked(n, ALIAS_FIELD)) continue;
         const before = String(rec[ALIAS_FIELD] || '');
         if (!before.trim()) continue;
         const after = aliasClean(before);
@@ -7783,12 +7790,12 @@ function sanitizeAliases() {
             if (aliasIsGeneric(a) && removed.indexOf(a) < 0) removed.push(a);
         }
         rec[ALIAS_FIELD] = after;
+        atlasChanged('edit', n);
         rec._updated = rec._updated || Date.now();
         changed++;
     }
     if (changed) {
         saveSettings(true);
-        atlasChanged('edit', nm);
         ALIAS_SHARED = null;
         log('别称清掉了 ' + changed + ' 份档案里的关系 / 职业泛称' +
             (removed.length ? ('（' + removed.slice(0, 8).join('、') + (removed.length > 8 ? '…' : '') + '）') : '') +
@@ -7970,7 +7977,9 @@ function pickSendRecords(text) {
     /* 按「本名」分组判断，正文提到本名就算这个角色出场，
        然后只发一个形态：正文点名了某个形态就发那个，否则发 [当前] 那个。
        这样「日常黑发洋装」和「变身后粉发战斗服」不会同时塞给 AI 打架。 */
-    for (const [base, list] of groups) {
+    for (const [base, group] of groups) {
+        const list = group.filter(x => !x.info.isSealed);
+        if (!list.length) continue;
         /* 勾了强制发送的那几条：不看正文，每次都带上 */
         const forced = list.filter((x) => { const r = entries[x.name]; return !!(r && r._forceSend); });
         if (base.length < 2 && !forced.length) continue;
@@ -8081,7 +8090,10 @@ function atlasApply(fields, patch, sending) {
                 if (!keys.includes(atlasKey(k))) throw new Error('槽分组错误');
                 setSlot(k,val);
             }
-        } else keys.forEach((k,i) => setSlot(k,i ? null : v));
+        } else if (head.replaceGroups === true || (Array.isArray(head.replaceGroups) && head.replaceGroups.includes(group))) {
+            // 仅在明确指定整组替换时清空其它槽；普通字符串只更新该组主槽。
+            keys.forEach((k,i) => setSlot(k,i ? null : v));
+        } else if (v != null && atlasText(v)) setSlot(keys[0],v);
     }
     for (const [k,v] of Object.entries(head.slots || {})) setSlot(k,v);
     const touched = changes.size > 0;
@@ -8169,11 +8181,20 @@ function atlasWrite(name, patch, {formName = '', createIfAbsent = false, makeCur
         after = atlasApply(before,effective,false);
         for (const k of diff(after)) if (fieldLocked(key,k)) { skipped.add(k); after[k] = before[k]; }
     }
-    const b = role ? libOfName(key) : bucket(cardKey(),true);
-    if (!b) return {ok:false,reason:'no_card'};
-    const old = b.entries[key];
+    // 不在预检前创建空库或写入新形态，拒绝时不留记录或历史。
+    let b = role ? libOfName(key) : bucket(cardKey(),false);
+    if (role && !b) return {ok:false,reason:'no_card'};
+    const old = b?.entries[key];
     if (!role && old) return {ok:false,reason:'conflict'};
     const rec = {...old,...after,_updated:Date.now()};
+    const pending = role ? null : {lib:b || {entries:{}},rec};
+    const plan = makeCurrent ? planCurrentForm(info.base,key,pending) : null;
+    if (plan?.reason) return {ok:false,reason:plan.reason};
+    if (!b) {
+        b = bucket(cardKey(),true);
+        if (!b) return {ok:false,reason:'no_card'};
+        for (const move of plan?.moves || []) if (move.lib === pending.lib) move.lib = b;
+    }
     const written = !role || diff(after).length > 0;
     if (written) {
         if (effective.outfit?.all !== undefined) rec._atlasWhole = !!after['当前衣着/装扮'];
@@ -8182,14 +8203,8 @@ function atlasWrite(name, patch, {formName = '', createIfAbsent = false, makeCur
         b.entries[key] = rec;
         b.updated = rec._updated;
     }
-    let switched = false;
-    let fullKey = key;
-    if (makeCurrent) {
-        const sw = atlasSetCurrent(info.base, info.form);
-        if (!sw.ok) return sw;
-        switched = true;
-        fullKey = sw.fullKey;
-    }
+    const switched = plan && applyCurrentForm(plan).length;
+    const fullKey = plan?.fullKey || key;
     if (written || switched) {
         saveSettings(true);
         if (written && !switched) atlasChanged('patch',fullKey);
@@ -8234,10 +8249,10 @@ window.Chatu8DNA = {
     unregisterBeforeSend(id) { return atlasHooks.delete(id); }
 };
 function atlasSend(recs,kind,data,bodyText = '') {
-    const ctx = {kind, floorId:data.floorId, bodyText:String(bodyText || ''), scene:atlasScene(), entries:recs.map(r => { const role = atlasRole(r.name); return role ? {...role,patch:{}} : null; }).filter(Boolean)};
+    const ctx = {kind, floorId:data.floorId, bodyText:String(bodyText || ''), scene:atlasScene(), entries:recs.map(r => { const role = atlasRole(r.name); return role && !role.isSealed ? {...role,patch:{}} : null; }).filter(Boolean)};
     ctx.includeForm = (baseName, formName) => {
         const role = atlasRole(baseName, formName);
-        if (!role) return null;
+        if (!role || role.isSealed) return null;
         const existing = ctx.entries.find(x => x.fullKey === role.fullKey);
         if (existing) return existing;
         const entry = {...role, patch:{}};
@@ -8252,16 +8267,28 @@ function atlasSend(recs,kind,data,bodyText = '') {
     }
     const out = new Map();
     for (const entry of ctx.entries) {
-        const role = entry.overrideForm ? atlasRole(entry.baseName,entry.overrideForm) : entry;
-        if (!role) continue;
-        const f = atlasApply(role.fields,entry.patch || {},true);
-        const omit = new Set(Array.isArray(entry.patch.omitFields) ? entry.patch.omitFields : []);
-        const lines = [buildContent(f,true).split('\n').filter(line => !omit.has(line.split('：')[0])).join('\n')];
-        if (entry.patch.headerNote) lines.push(String(entry.patch.headerNote));
-        const whole = entry.patch.outfit?.all || currentEntries()[role.fullKey]?._atlasWhole;
-        if (whole && f['当前衣着/装扮'] && !f['上半身服装'] && !f['下半身服装'] && !sendFieldOn('当前衣着/装扮') && S.sendFields?.['当前衣着/装扮'] !== false) lines.push('当前衣着/装扮：'+f['当前衣着/装扮']);
-        if (f['衣服小细节'] && !tplFields().includes('衣服小细节')) lines.push('衣服小细节：'+f['衣服小细节']);
-        if (f['角色道具'] && sendFieldOn('角色道具') && !(f['角色道具'] === f['武器装备DNA'] && sendFieldOn('武器装备DNA') && tplFields().includes('武器装备DNA'))) lines.push('【🎒道具场记】'+f['角色道具']);
+        if (!entry || entry.isSealed || formInfo(entry.fullKey).isSealed) continue;
+        let role = entry;
+        if (entry.overrideForm !== undefined && entry.overrideForm !== entry.formName) {
+            const target = entry.overrideForm === ''
+                ? (atlasRole(entry.baseName,'原形') || atlasRole(entry.baseName,'本体') || atlasRole(entry.baseName))
+                : atlasRole(entry.baseName,entry.overrideForm);
+            if (target && !target.isSealed) role = target;
+            else log('图鉴指定形态不存在或已封印，本次回退到：' + entry.fullKey,'warn');
+        }
+        const patch = entry.patch || {};
+        const f = atlasApply(role.fields,patch,true);
+        const omit = new Set(Array.isArray(patch.omitFields) ? patch.omitFields : []);
+        const hasWear = !!(f['上半身服装'] || f['下半身服装']);
+        // 在组装之前省略整个字段，包括多行值和模板外的补充行。
+        for (const k of omit) if (typeof k === 'string') delete f[k];
+        const lines = [];
+        if (patch.headerNote) lines.push(String(patch.headerNote));
+        lines.push(buildContent(f,true));
+        const whole = patch.outfit?.all || currentEntries()[role.fullKey]?._atlasWhole;
+        if (whole && f['当前衣着/装扮'] && !hasWear && !sendFieldOn('当前衣着/装扮') && S.sendFields?.['当前衣着/装扮'] !== false) lines.push('当前衣着/装扮：'+f['当前衣着/装扮']);
+        if (f['衣服小细节'] && sendFieldOn('衣服小细节') && !tplFields().includes('衣服小细节')) lines.push('衣服小细节：'+f['衣服小细节']);
+        if (f['角色道具'] && !tplFields().includes('角色道具') && sendFieldOn('角色道具') && !(f['角色道具'] === f['武器装备DNA'] && sendFieldOn('武器装备DNA') && tplFields().includes('武器装备DNA'))) lines.push('【🎒道具场记】'+f['角色道具']);
         out.set(role.fullKey,{name:role.fullKey,content:lines.filter(Boolean).join('\n')});
     }
     return {rows:[...out.values()],scene:[ctx.scene.env,ctx.scene.bgProps].filter(Boolean).join(', ')};
@@ -13743,7 +13770,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.4.0';
+const DNA_VERSION = '4.4.1';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -15952,6 +15979,7 @@ function openRecordEditor(name) {
         if (b) b.updated = Date.now();
         saveSettings(true);
         ALIAS_SHARED = null;
+        if (changed || nm !== name) atlasChanged('edit', nm);
         dnaModalClose();
         renderList();
         log('已编辑档案「' + nm + '」：' + changed + ' 个字段有改动'
@@ -16261,28 +16289,43 @@ function exportRecords() {
 
 /* 把一批外来档案并进某个档案库（导入用），返回新增/覆盖数 */
 function mergeEntries(b, src) {
-    let added = 0, replaced = 0;
+    let added = 0, replaced = 0, skipped = 0;
+    const visible = currentEntries();
+    const identity = n => { const x = formInfo(n); return JSON.stringify([x.base,x.form]); };
+    const keys = new Map(Object.keys(visible).map(k => [identity(k),k]));
+    const active = new Set(Object.keys(visible).filter(k => formInfo(k).isCurrent).map(k => formInfo(k).base));
     for (const name in src) {
         const rec = src[name];
         if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
         const nm = String(rec['姓名'] || name).trim();
         if (!nm) continue;
-        const prev = b.entries[nm];
-        if (prev) replaced++; else added++;
-        const merged = Object.assign({}, rec, { '姓名': nm });
-        migrateEquipmentRecord(merged);
-        /* 锁是本地状态：导入覆盖时别把它冲掉（导入文件自己带 _locked 的话以文件为准） */
-        if (prev && prev._locked) merged._locked = true;
-        if (prev && prev._forceSend) merged._forceSend = true;
-        /* 全局标记同理：「全局共用一份」模式下当前库就是共用库，导入覆盖同名档案时
-           文件里往往不带 _global，不继承下来这条全局角色就会掉出全局栏位（同 saveRecord 那个坑） */
-        if (prev && prev._global) merged._global = true;
-        if (prev && !recordSame(prev, merged)) merged._hist = [snapshotRecord(prev)].concat(Array.isArray(prev._hist) ? prev._hist : []).slice(0, HIST_MAX);
+        const prev = b.entries[nm], info = formInfo(nm);
+        // 不用旧备份的另一种标记绕开锁，也不在当前库创建全局档案的影子。
+        const existing = keys.get(identity(nm));
+        if (prev?._locked || (prev && info.isSealed) || (existing && (existing !== nm || !prev)) ||
+            (!prev && info.isCurrent && active.has(info.base))) { skipped++; continue; }
+        const incoming = {...rec};
+        migrateEquipmentRecord(incoming);
+        const merged = prev ? {...prev} : {...incoming};
+        if (prev) {
+            for (const [k,v] of Object.entries(incoming)) {
+                if (k.startsWith('_') || k === '姓名' || k === '本名' || fieldLocked(nm,k)) continue;
+                if (typeof v === 'string' && v.trim()) merged[k] = v;
+            }
+            if (JSON.stringify(merged) === JSON.stringify(prev)) { skipped++; continue; }
+            merged._hist = [snapshotRecord(prev),...(Array.isArray(prev._hist) ? prev._hist : [])].slice(0,HIST_MAX);
+            merged._updated = Date.now();
+            replaced++;
+        } else added++;
+        merged['姓名'] = nm;
         b.entries[nm] = merged;
+        keys.set(identity(nm),nm);
+        if (info.isCurrent) active.add(info.base);
+        atlasChanged('import',nm);
     }
     b.card = cardLabel();
     b.updated = Date.now();
-    return { added, replaced };
+    return { added, replaced, skipped };
 }
 
 function importRecords(ev) {
@@ -16307,8 +16350,8 @@ function importRecords(ev) {
             const r = mergeEntries(b, src);
             saveSettings(true);
             renderList();
-            log('导入完成：新增 ' + r.added + '，覆盖 ' + r.replaced);
-            toast('导入完成：新增 ' + r.added + '，覆盖 ' + r.replaced);
+            log('导入完成：新增 ' + r.added + '，合并 ' + r.replaced + '，跳过 ' + r.skipped);
+            toast('导入完成：新增 ' + r.added + '，合并 ' + r.replaced + '，跳过 ' + r.skipped);
         } catch (e) {
             log('导入失败：' + (e && e.message ? e.message : e), 'error');
             toast('导入失败：' + (e && e.message ? e.message : e), 'error');
@@ -16873,6 +16916,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.4.1', date: '2026-12-31', changes: [
+        '修复形态切换、字段锁、永久封印、回档和图鉴联动问题；旧档导入改为保护锁定内容的合并更新。',
+    ] },
     { version: '4.4.0', date: '2026-12-31', changes: [
         '新增「武器装备dna」，记录专属、常备和临时装备，无装备时留空不发送；盔甲等穿戴式防具统一归入服装。',
     ] },

@@ -167,7 +167,7 @@ const DEFAULTS = {
     genEntries: [],            // 勾选的条目：st 存 '书::uid'，chatu8 存条目名
     genChars: [],              // 勾选的智绘姬「角色管理」角色预设名
     genOutfits: [],            // 勾选的智绘姬「服装」服装预设名
-    dnaTemplate: '',           // 当前用的档案模板名（'' = 内置默认模板，也就是最新的十七字段版）
+    dnaTemplate: '',           // 当前用的档案模板名（'' = 内置默认模板，也就是最新的十八字段版）
     tplSeedVer: '',            // 内置模板结构版本装过没有：老用户升级时用来判断要不要自动切模板 + 提示
     dnaTemplates: {},          // 导入的档案模板：{ 模板名: { fields, rules, format, importedAt } }（全卡共用）
     dnaTemplatesByCard: {},    // 每个角色卡 / 会话各用哪份模板：{ cardKey: 模板名 }（'' = 默认模板）
@@ -1075,6 +1075,7 @@ function saveRecord(profile, floor) {
     for (const k of tplFields()) {
         if (k === '姓名') continue;
         rec[k] = profile[k] || '';
+        if (k === '武器装备dna' && old && !Object.hasOwn(profile,k)) rec[k] = old[k] || '';
         /* 别称只增不减：老档案里记下的小名，AI 这轮没提到也不能丢 */
         if (old && k === ALIAS_FIELD) rec[k] = aliasMerge(old[k], rec[k]);
         /* 同人标签同理，而且是外部数据：AI 这轮没给（空值或「无」这类占位写法）
@@ -1644,12 +1645,12 @@ function restoreChatu8RegexUI(scene) {
    两样都从那边原样读，这里不再自己写一份。 */
 /* 档案字段：与「重要角色表」的列一一对应（row_id 是表格行号，不进档案内容）。
    这个数组同时决定写入顺序、复制顺序和详情里的展示顺序。 */
-const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '本名', '上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
+const DNA_FIELDS = ['姓名', '别称', '同人标签', '物种', '性别/年龄', '外貌特征', '当前衣着/装扮', '头部DNA', '上半身DNA', '下半身DNA', '上半身服装', '下半身服装', '武器装备dna', '本名', '上半身外貌串', '下半身外貌串', '上半身服装串', '下半身服装串'];
 
 const FIELD_RULES = [
-    "只输出这 17 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 头部DNA / 上半身DNA / 下半身DNA / 上半身服装 / 下半身服装 / 本名 / 上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串，",
+    "只输出这 18 个字段：姓名 / 别称 / 同人标签 / 物种 / 性别/年龄 / 外貌特征 / 当前衣着/装扮 / 头部DNA / 上半身DNA / 下半身DNA / 上半身服装 / 下半身服装 / 武器装备dna / 本名 / 上半身外貌串 / 下半身外貌串 / 上半身服装串 / 下半身服装串，",
     "一个都不许少，也不许自己增加别的字段（不要性格、身份、关系、能力、好感度这类）。",
-    "允许留空的是「别称」：正文没提到小名外号就写空字符串，但这个键必须存在。",
+    "没有别称或武器装备时，对应值写空字符串，键必须存在。本名按形态规则填写。",
     "「同人标签」也必须有值：判断得出出处就写「作品tag, 角色tag」，原创角色或判不出来的整栏写「无」，不许留空。",
     "",
     "【姓名】正文里的具体名字，原样照抄，不要改写成代称。",
@@ -1759,6 +1760,13 @@ const FIELD_RULES = [
     "- 鞋靴记鞋跟高度、鞋头、鞋底和系带方式；袜类记长度、袜口、已明确的透明程度和花纹。左右不同分别写。",
     "- 裸腿写：腿部穿着{none}; 腿部可见状态{bare legs};",
     "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
+    "",
+    "【武器装备dna】",
+    "只记正文、设定、可靠参考图或已有档案明确属于该角色该形态的武器与功能装备。不得按职业或场景猜配，不收录旁人或场景物品。初次无依据或确认没有写空字符串 \"\"，不写 none、无或占位物品，保留键。",
+    "单行字符串，逐件写武器1{…}、武器2{…}、装备1{…}等，用中文分号分隔。括号内用英文短语，属性用 | 分隔，只写有依据的细节：ownership（signature 专属 / regular 常备 / temporary 临时持有）、name（专名可保留原文）、type、shape、size（尺寸或相对比例）、color（分区配色）、material、structure（各部件造型）、details（图案、纹章、镶嵌位置）、effect（可见特效及触发状态）、accessories（鞘、套、背带等）、position（角色左右及佩戴位置）、state（手持、收纳、未携带、破损、展开等）。不写战力数值和技能说明。",
+    "更新时返回完整清单。未提及或被遮挡沿用旧档；收鞘、换手只改位置和状态，变形、升级按新外观更新，不复制一件。专属和常备物品暂未携带时保留外观并标记 not carried，生图不画；临时捡起或借用时加入，归还、丢弃、确认丢失、永久转交或彻底销毁时移除对应物品，全部移除才清空。",
+    "服装分工：普通衣物、首饰、一般腰带、装饰性护具和兽形常规鞍具按原服装槽记录。剑、盾、功能性护甲、战术装备、外骨骼等在此详写。若兼作穿戴物，服装槽只留穿搭所需的基础信息与覆盖关系，六属性格式不变；专属纹饰、结构与特效仅在此详写。剑鞘随剑，不重复登记成腰带；不把整件装备复制进角色道具或四串。换衣不自动卸装备，换装备不改身体DNA。",
+    "示例：武器1{ownership:signature | type:longsword | shape:straight double-edged blade | color:silver | details:blue gem on guard | position:left hip | state:sheathed}；装备1{ownership:temporary | type:round shield | color:black | position:left forearm | state:equipped}",
     "",
     "【上半身外貌串】由头部DNA + 上半身DNA 拼装好的上半身外貌生图提示词，供生图逐字复制，禁止生图时重新拼装。",
     "固定前缀逐字为「这是生图的上半身外貌提示词：」，冒号后紧跟拼装结果，前缀一个字都不许改。",
@@ -1880,8 +1888,8 @@ const COLLECT_RULES = [
 
 const JSON_TEMPLATE = [
     '[',
-    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"甲","上半身外貌串":"这是生图的上半身外貌提示词：girl, …","下半身外貌串":"这是生图的下半身外貌提示词：girl, …","上半身服装串":"这是生图的上半身服装提示词：girl, silver hair, …","下半身服装串":"这是生图的下半身服装提示词：…"},',
-    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","本名":"乙","上半身外貌串":"这是生图的上半身外貌提示词：boy, …","下半身外貌串":"这是生图的下半身外貌提示词：boy, …","上半身服装串":"这是生图的上半身服装提示词：boy, …","下半身服装串":"这是生图的下半身服装提示词：…"}',
+    '  {"姓名":"甲","别称":"明明、明哥","同人标签":"无","物种":"人类","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","武器装备dna":"武器1{ownership:signature | type:longsword | shape:straight double-edged blade | color:silver | details:blue gem on guard | position:left hip | state:sheathed}","本名":"甲","上半身外貌串":"这是生图的上半身外貌提示词：girl, …","下半身外貌串":"这是生图的下半身外貌提示词：girl, …","上半身服装串":"这是生图的上半身服装提示词：girl, silver hair, …","下半身服装串":"这是生图的下半身服装提示词：…"},',
+    '  {"姓名":"乙","别称":"…","同人标签":"genshin_impact, ganyu_(genshin_impact)","物种":"精灵","性别/年龄":"…","外貌特征":"…","当前衣着/装扮":"…","头部DNA":"…","上半身DNA":"…","下半身DNA":"…","上半身服装":"…","下半身服装":"…","武器装备dna":"","本名":"乙","上半身外貌串":"这是生图的上半身外貌提示词：boy, …","下半身外貌串":"这是生图的下半身外貌提示词：boy, …","上半身服装串":"这是生图的上半身服装提示词：boy, …","下半身服装串":"这是生图的下半身服装提示词：…"}',
     ']'
 ].join('\n');
 
@@ -2709,7 +2717,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.3.0';
+const BUILTIN_PRESET_VER = 'v4.3.0-equipment.1';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -5596,6 +5604,8 @@ function normalizeProfile(raw, name) {
     for (const f of tplFields()) {
         if (f === '姓名') continue;
         const keys = ALIAS[f] ? [f].concat(ALIAS[f]) : [f];
+        // 旧预设缺键不代表装备被移除；只有显式空值才清空。
+        if (f === '武器装备dna' && !Object.hasOwn(flat,norm(f))) continue;
         const v = pick.apply(null, keys);
         out[f] = v;
         if (v) filled++;
@@ -8009,7 +8019,7 @@ function atlasRole(name, form = '') {
     const slots = atlasSlots(fields['头部DNA']);
     const head = { slots };
     for (const [group, keys] of Object.entries(atlasGroups)) head[group] = atlasTags(keys.map(k => slots[k]));
-    const parts = { head, fanwork: fields['同人标签'] || '', outfitDetails: fields['衣服小细节'] || '', roleProps: fields['角色道具'] || '',
+    const parts = { head, fanwork: fields['同人标签'] || '', outfitDetails: fields['衣服小细节'] || '', roleProps: fields['角色道具'] || '', weaponEquipment: fields['武器装备dna'] || '',
         body: { upper: fields['上半身DNA'] || '', lower: fields['下半身DNA'] || '' },
         outfit: { current: fields['当前衣着/装扮'] || '', upper: fields['上半身服装'] || '', lower: fields['下半身服装'] || '' } };
     return { fullKey:key, baseName:info.base, formName:info.form, isLocked:!!rec._locked, isForced:!!rec._forceSend,
@@ -8052,7 +8062,7 @@ function atlasApply(fields, patch, sending) {
         for (const [k,v] of changes) if (!seen.has(k) && v !== 'none') text += (text ? '; ' : '') + `${k}{${v}}`;
         f['头部DNA'] = text;
     }
-    for (const [k,field] of [['fanwork','同人标签'],['roleProps','角色道具'],['outfitDetails','衣服小细节'],['species','物种'],['genderAge','性别/年龄'],['alias','别称']]) {
+    for (const [k,field] of [['fanwork','同人标签'],['roleProps','角色道具'],['weaponEquipment','武器装备dna'],['outfitDetails','衣服小细节'],['species','物种'],['genderAge','性别/年龄'],['alias','别称']]) {
         if (patch[k] !== undefined) f[field] = atlasText(patch[k]);
     }
     const slots = atlasSlots(f['头部DNA']);
@@ -8218,7 +8228,7 @@ function atlasSend(recs,kind,data,bodyText = '') {
         const whole = entry.patch.outfit?.all || currentEntries()[role.fullKey]?._atlasWhole;
         if (whole && f['当前衣着/装扮'] && !f['上半身服装'] && !f['下半身服装'] && !sendFieldOn('当前衣着/装扮') && S.sendFields?.['当前衣着/装扮'] !== false) lines.push('当前衣着/装扮：'+f['当前衣着/装扮']);
         if (f['衣服小细节'] && !tplFields().includes('衣服小细节')) lines.push('衣服小细节：'+f['衣服小细节']);
-        if (f['角色道具'] && sendFieldOn('角色道具')) lines.push('【🎒道具场记】'+f['角色道具']);
+        if (f['角色道具'] && sendFieldOn('角色道具') && !(f['角色道具'] === f['武器装备dna'] && sendFieldOn('武器装备dna') && tplFields().includes('武器装备dna'))) lines.push('【🎒道具场记】'+f['角色道具']);
         out.set(role.fullKey,{name:role.fullKey,content:lines.filter(Boolean).join('\n')});
     }
     return {rows:[...out.values()],scene:[ctx.scene.env,ctx.scene.bgProps].filter(Boolean).join(', ')};

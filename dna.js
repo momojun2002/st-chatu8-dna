@@ -1762,10 +1762,13 @@ const FIELD_RULES = [
     "- 「腰部」记腰带、腰封、腰链这类束在腰上的物件；裤装腰头不算。",
     "",
     "【武器装备dna】",
-    "只记正文、设定、可靠参考图或已有档案明确属于该角色该形态的武器与功能装备。不得按职业或场景猜配，不收录旁人或场景物品。初次无依据或确认没有写空字符串 \"\"，不写 none、无或占位物品，保留键。",
+    "只记正文、设定、可靠参考图或已有档案明确属于该角色该形态的武器与独立功能装备（不含穿戴式防具）。不得按职业或场景猜配，不收录旁人或场景物品。初次无依据或确认没有写空字符串 \"\"，不写 none、无或占位物品，保留键。",
     "单行字符串，逐件写武器1{…}、武器2{…}、装备1{…}等，用中文分号分隔。括号内用英文短语，属性用 | 分隔，只写有依据的细节：ownership（signature 专属 / regular 常备 / temporary 临时持有）、name（专名可保留原文）、type、shape、size（尺寸或相对比例）、color（分区配色）、material、structure（各部件造型）、details（图案、纹章、镶嵌位置）、effect（可见特效及触发状态）、accessories（鞘、套、背带等）、position（角色左右及佩戴位置）、state（手持、收纳、未携带、破损、展开等）。不写战力数值和技能说明。",
     "更新时返回完整清单。未提及或被遮挡沿用旧档；收鞘、换手只改位置和状态，变形、升级按新外观更新，不复制一件。专属和常备物品暂未携带时保留外观并标记 not carried，生图不画；临时捡起或借用时加入，归还、丢弃、确认丢失、永久转交或彻底销毁时移除对应物品，全部移除才清空。",
-    "服装分工：普通衣物、首饰、一般腰带、装饰性护具和兽形常规鞍具按原服装槽记录。剑、盾、功能性护甲、战术装备、外骨骼等在此详写。若兼作穿戴物，服装槽只留穿搭所需的基础信息与覆盖关系，六属性格式不变；专属纹饰、结构与特效仅在此详写。剑鞘随剑，不重复登记成腰带；不把整件装备复制进角色道具或四串。换衣不自动卸装备，换装备不改身体DNA。",
+    "服装分工：普通衣物、首饰、一般腰带、兽形常规鞍具及穿戴式防具全部归服装，不写入武器装备dna。分件盔甲按部位逐件写：头盔、面甲归头部，护颈归颈部，肩甲、胸甲、背甲、防弹衣、战术背心按层次归上身内层或上身外层，臂甲、护腕、金属手套归手腕手部，腰甲归腰部，甲裙归下身主层，腿甲、护膝、护胫归腿部穿着，战靴、足甲归足部。一体式全身铠甲、动力装甲或穿戴式外骨骼只在上半身服装的连体槽详写一次，下身主层按连体规则处理。",
+    "防具沿用服装六属性，按已知资料写清配色、材质、甲片结构、覆盖范围、雕刻、镶边、纹章、宝石、符文与可见特效。更换、脱下按原服装状态规则处理，服装串同步，不能从武器装备dna把旧盔甲穿回来。",
+    "武器装备dna只收独立武器、武器附件和独立功能装备。盾牌即使绑在前臂也归此栏；装甲上的臂炮只记炮体、安装位置和效果，不重复描述装甲。剑鞘随剑，不重复登记成腰带。战术背包、喷气背包归此栏。不把独立装备复制进角色道具或四串。换衣不自动卸下独立装备，换装备不改身体DNA。",
+    "旧档更新时优先执行此分工：将误记的穿戴式防具按实际穿戴状态归回服装，合并已有细节，不凭旧记录推定已穿上。仅从武器装备dna移除防具，保留其余物品。只有盔甲、没有独立武器装备时，此栏写空字符串。",
     "示例：武器1{ownership:signature | type:longsword | shape:straight double-edged blade | color:silver | details:blue gem on guard | position:left hip | state:sheathed}；装备1{ownership:temporary | type:round shield | color:black | position:left forearm | state:equipped}",
     "",
     "【上半身外貌串】由头部DNA + 上半身DNA 拼装好的上半身外貌生图提示词，供生图逐字复制，禁止生图时重新拼装。",
@@ -2717,7 +2720,7 @@ let RANOBE_WORKS = {};   // 作品 tag → 中文作品名（语料文件的 wor
 /* 内置预设的版本号：动了 presets/ 里那两个文件的内容，就把这里一起改掉。
    老用户下次进来自动重装内置预设（自己导入 / 新建的预设一律不动）。
    以前只看「装过没有」，所以插件升级后规则改了，用户库里那份永远不会变——这就是「改了没生效」。 */
-const BUILTIN_PRESET_VER = 'v4.3.0-equipment.1';
+const BUILTIN_PRESET_VER = 'v4.4.0';
 
 /* 内置档案模板的结构版本。
    动过 DNA_FIELDS（内置默认模板）就把它改掉：老用户下次启动会自动切到这个模板，
@@ -13710,7 +13713,7 @@ const DNA_REPO = { owner: 'momojun2002', repo: 'st-chatu8-dna', branch: 'main' }
 const DNA_MANIFEST_URL = 'https://raw.githubusercontent.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/' + DNA_REPO.branch + '/manifest.json';
 const DNA_ZIP_URL = 'https://github.com/' + DNA_REPO.owner + '/' + DNA_REPO.repo + '/archive/refs/heads/' + DNA_REPO.branch + '.zip';
 const DNA_EXT_FOLDER = 'st-chatu8-dna';   /* 扩展目录名，/api/extensions/update 要用 */
-const DNA_VERSION = '4.3.1';
+const DNA_VERSION = '4.4.0';
 
 function dnaVerParts(v) {
     return String(v || '').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -16839,6 +16842,9 @@ function startClickTriggerWatcher() {
 /* 手写在这里，不依赖网络：装好就能看，检查更新失败也不影响这个列表。
    图标按关键字自动挑，规则参考智绘姬的 renderChangelog。 */
 const DNA_CHANGELOG = [
+    { version: '4.4.0', date: '2026-12-31', changes: [
+        '新增「武器装备dna」，记录专属、常备和临时装备，无装备时留空不发送；盔甲等穿戴式防具统一归入服装。',
+    ] },
     { version: '4.3.1', date: '2026-12-26', changes: [
         '修复启用全局角色后自动切换形态改名不生效的问题，同步姓名和字段锁，重名时保留原档。',
     ] },
